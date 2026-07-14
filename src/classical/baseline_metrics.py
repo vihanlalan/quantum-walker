@@ -1,26 +1,76 @@
 """
-Benchmark Framework for Market Crash Prediction
-================================================
-Provides standardised metrics for comparing classical random walker
-against a quantum Szegedy walker (to be added later).
-
-Crash definition: S&P 500 drawdown from rolling 252-day peak exceeds
-a configurable threshold (default 15%).
-
-Metrics:
-  - Precision, Recall, F1
-  - Lead Time (days before crash onset that alert fires)
-  - AUC-ROC
-  - Signal-to-noise ratio of the early-warning indicator
+Classical Spectral Metrics and Benchmark Framework
 """
 
 import numpy as np
 import pandas as pd
+from scipy import linalg
 from sklearn.metrics import (
     precision_score, recall_score, f1_score,
-    roc_auc_score, roc_curve,
+    roc_auc_score,
 )
 
+# ─── Spectral Gap Math ──────────────────────────────────────────────────────
+
+def pmfg_spectral_gap(P: np.ndarray) -> dict:
+    """
+    Compute spectral gap and mixing time from the PMFG transition matrix.
+
+    Uses the symmetric normalised form M = D^{-1/2} W D^{-1/2} for
+    guaranteed real eigenvalues.
+
+    Spectral gap:  Δ = 1 - |λ₂(M)/λ₁(M)|
+    Mixing time:   τ = 1/Δ   (up to log factors)
+
+    Hypothesis: τ DECREASES during crashes on PMFG
+      • Normal: heterogeneous graph → slow mixing → high τ
+      • Crisis: homogeneous graph   → fast mixing → low τ
+    """
+    N = P.shape[0]
+
+    # Recover weighted adjacency from transition matrix
+    A = P * (P.sum(axis=1))[:, None]
+    A = 0.5 * (A + A.T)
+    np.fill_diagonal(A, 0.0)
+
+    deg = A.sum(axis=1)
+    deg[deg < 1e-12] = 1.0
+    d_inv_sqrt = 1.0 / np.sqrt(deg)
+    M_sym = A * d_inv_sqrt[:, None] * d_inv_sqrt[None, :]
+
+    ev = np.sort(np.real(linalg.eigvalsh(M_sym)))[::-1]   # descending
+
+    lam1 = float(ev[0])
+    lam2 = float(ev[1]) if len(ev) > 1 else 0.0
+
+    gap = 1.0 - abs(lam2 / lam1) if abs(lam1) > 1e-10 else 0.0
+    tau = 1.0 / gap if gap > 1e-10 else 1e8
+
+    return dict(
+        lambda1_pmfg     = lam1,
+        lambda2_pmfg     = lam2,
+        spectral_gap_pmfg= gap,
+        mixing_time_pmfg = tau,
+    )
+
+def correlation_spectral_metrics(C_clean: np.ndarray, N: int) -> dict:
+    """
+    Spectral gap from the cleaned correlation matrix (reference).
+    Δ_C = λ₂(C)/N,  τ_C = N/λ₂(C)
+    NOTE: τ_C INCREASES during crashes (opposite to PMFG τ).
+    """
+    ev = np.sort(np.real(linalg.eigvalsh(C_clean)))[::-1]
+    lam1 = float(ev[0])
+    lam2 = float(ev[1])
+    return dict(
+        lambda1_C = lam1,
+        lambda2_C = lam2,
+        delta_C   = lam2 / N,
+        tau_C     = N / lam2 if lam2 > 1e-10 else 1e8,
+    )
+
+
+# ─── Benchmark Framework ────────────────────────────────────────────────────
 
 def identify_crash_periods(
     spx,
@@ -29,51 +79,27 @@ def identify_crash_periods(
 ) -> pd.Series:
     """
     Label each trading day as crash (1) or normal (0).
-
     A crash period starts when drawdown from rolling peak exceeds
-    the threshold and ends when the index recovers above 90% of peak.
-
-    Parameters
-    ----------
-    spx             : index close prices (Series or DataFrame)
-    drawdown_threshold : fraction (e.g. 0.15 = 15% decline)
-    peak_window     : rolling window for computing peak
-
-    Returns
-    -------
-    pd.Series of 0/1 labels aligned to spx.index
+    the threshold and ends when the index recovers.
     """
     if isinstance(spx, pd.DataFrame):
         spx = spx.squeeze()
     rolling_peak = spx.rolling(peak_window, min_periods=1).max()
     drawdown = (spx - rolling_peak) / rolling_peak
-
     is_crash = (drawdown < -drawdown_threshold).astype(int)
     return is_crash
-
 
 def generate_alerts(
     mixing_time: pd.Series,
     threshold_percentile: float = 25,
     direction: str = "below",
-) -> pd.Series:
+) -> tuple:
     """
     Generate binary alerts from the mixing time signal.
 
     For classical walker on PMFG:
       Hypothesis: mixing time DECREASES during crash
       → alert when mixing time drops BELOW a threshold
-
-    Parameters
-    ----------
-    mixing_time          : mixing time series
-    threshold_percentile : percentile of training data for threshold
-    direction            : 'below' = alert when signal < threshold
-                           'above' = alert when signal > threshold
-
-    Returns
-    -------
-    pd.Series of 0/1 alerts
     """
     # Use first 30% of data as calibration window
     n_cal = max(int(len(mixing_time) * 0.30), 10)
@@ -87,24 +113,20 @@ def generate_alerts(
 
     return alerts, threshold
 
-
 def compute_lead_time(
     alerts: pd.Series,
     crash_labels: pd.Series,
 ) -> float:
     """
     Average number of trading days between first alert and crash onset.
-
     Positive = alert leads crash (good).
     Negative = alert lags crash (bad).
     """
-    # Find crash onset dates (0→1 transitions)
     crash_starts = crash_labels.diff().fillna(0)
     crash_onset_dates = crash_starts[crash_starts == 1].index
 
     lead_times = []
     for onset in crash_onset_dates:
-        # Look for alerts in the 60-day window before crash
         window_start = onset - pd.Timedelta(days=90)
         pre_crash_alerts = alerts.loc[window_start:onset]
         alert_dates = pre_crash_alerts[pre_crash_alerts == 1].index
@@ -116,7 +138,6 @@ def compute_lead_time(
 
     return float(np.mean(lead_times)) if lead_times else float('nan')
 
-
 def compute_benchmarks(
     results: pd.DataFrame,
     spx: pd.Series,
@@ -126,35 +147,16 @@ def compute_benchmarks(
 ) -> dict:
     """
     Full benchmark suite for a crash prediction model.
-
-    Parameters
-    ----------
-    results         : DataFrame with mixing time column
-    spx             : S&P 500 close prices
-    mixing_time_col : column name for the mixing time signal
-    model_name      : name for reporting
-    direction       : 'below' if mixing time decreases in crash
-
-    Returns
-    -------
-    dict with all benchmark metrics
     """
-    # Align data
     if isinstance(spx, pd.DataFrame):
         spx = spx.squeeze()
-    common_idx = results.index.intersection(spx.index)
-    if len(common_idx) == 0:
-        # Use nearest reindex
-        spx_aligned = spx.reindex(results.index, method='nearest')
-    else:
-        spx_aligned = spx.reindex(results.index, method='nearest')
 
+    spx_aligned = spx.reindex(results.index, method='nearest')
     crash_labels = identify_crash_periods(spx_aligned)
     mixing_time = results[mixing_time_col]
 
     alerts, threshold = generate_alerts(mixing_time, direction=direction)
 
-    # Align all series
     valid = crash_labels.notna() & alerts.notna() & mixing_time.notna()
     y_true = crash_labels[valid].values
     y_pred = alerts[valid].values
@@ -163,12 +165,9 @@ def compute_benchmarks(
     if len(np.unique(y_true)) < 2:
         return dict(
             model=model_name,
-            precision=float('nan'),
-            recall=float('nan'),
-            f1=float('nan'),
-            lead_time_days=float('nan'),
-            auc_roc=float('nan'),
-            threshold=float(threshold),
+            precision=float('nan'), recall=float('nan'),
+            f1=float('nan'), lead_time_days=float('nan'),
+            auc_roc=float('nan'), threshold=float(threshold),
             n_alerts=int(y_pred.sum()),
             n_crash_days=int(y_true.sum()),
             n_total_days=len(y_true),
@@ -200,11 +199,8 @@ def compute_benchmarks(
         n_total_days=len(y_true),
     )
 
-
 def print_benchmark_table(benchmarks: list) -> str:
-    """
-    Pretty-print benchmark comparison table.
-    """
+    """Pretty-print benchmark comparison table."""
     header = (
         f"{'Model':<25} {'Precision':>9} {'Recall':>8} "
         f"{'F1':>8} {'Lead(d)':>8} {'AUC':>8} "

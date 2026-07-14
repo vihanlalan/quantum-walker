@@ -1,54 +1,28 @@
 """
-================================================================================
-  Data Cleaning, Denoising & Shared Mathematics
-================================================================================
-  Run this ONCE to download and prepare Nifty 50 data.
-  Both the classical and quantum walkers import functions from this module.
-
-  Usage (Colab):
-    !pip install -q yfinance numpy pandas scipy networkx matplotlib
-    %run scripts/clean_data.py
-
-  Usage (local):
-    python scripts/clean_data.py
-
-  Shared functions (importable):
-    empirical_correlation(R)              → (N×N) sample correlation
-    mp_denoise(C, Q)                      → (C_clean, info_dict)
-    build_pmfg(corr_matrix)               → nx.Graph with 3(N-2) edges
-    pmfg_transition_matrix(G)             → (P, info_dict)
-
-  Outputs (all in ./data/):
-    clean_log_returns.csv                 — (T × N) log-return matrix
-    clean_nifty_index.csv                 — (T × 1) ^NSEI close
-    clean_crash_labels.csv                — binary crash labels + drawdown
-    clean_metadata.csv                    — per-window MP diagnostics
-    clean_ticker_audit.csv                — per-ticker NaN audit
-    clean_config.csv                      — snapshot of all parameters
-================================================================================
+Data Cleaning and Preprocessing Pipeline
+Handles yfinance downloading, imputation, and generating log returns.
 """
 
 import os
-import sys
 import time
-import warnings
-
-warnings.filterwarnings("ignore")
-
 import numpy as np
 import pandas as pd
 from scipy import linalg
-import networkx as nx
+import yfinance as yf
+
+# Import mathematical filters from the sibling module
+from src.data_processing.rmt_filter import empirical_correlation, mp_denoise
 
 
 # ══════════════════════════════════════════════════════════════════════════════
 #  CONFIGURATION
 # ══════════════════════════════════════════════════════════════════════════════
 
-# Resolve paths relative to THIS file so it works from any working directory
+# Resolve paths relative to the project root (2 levels up from src/classical/)
 _SCRIPT_DIR  = os.path.dirname(os.path.abspath(__file__))
-PROJECT_ROOT = os.path.dirname(_SCRIPT_DIR)
+PROJECT_ROOT = os.path.dirname(os.path.dirname(_SCRIPT_DIR))
 DATA_DIR     = os.path.join(PROJECT_ROOT, "data")
+PROCESSED_DIR= os.path.join(DATA_DIR, "processed")
 
 NIFTY50_TICKERS = [
     "RELIANCE.NS", "TCS.NS", "HDFCBANK.NS", "INFY.NS", "ICICIBANK.NS",
@@ -73,7 +47,7 @@ CFG = dict(
     DROP_THRESH   = 0.80,          # drop ticker if <80% of days have data
     DRAWDOWN_THR  = 0.15,          # crash = >15% below rolling 252-day peak
     PEAK_WINDOW   = 252,
-    OUTPUT_DIR    = DATA_DIR,
+    OUTPUT_DIR    = PROCESSED_DIR,
 )
 
 # Indian market crisis events (for annotation, not computation)
@@ -87,10 +61,6 @@ CRISIS_EVENTS = {
     "2022-06-17": ("Rate Hike Selloff",              "top"),
 }
 
-
-# ══════════════════════════════════════════════════════════════════════════════
-#  SHARED FUNCTIONS — used by both classical and quantum walkers
-# ══════════════════════════════════════════════════════════════════════════════
 
 # ─── Imputation ──────────────────────────────────────────────────────────────
 
@@ -117,197 +87,12 @@ def impute_missing_values(df: pd.DataFrame, window: int = 10) -> pd.DataFrame:
     return result.ffill().bfill()
 
 
-# ─── Empirical Correlation ───────────────────────────────────────────────────
-
-def empirical_correlation(R: np.ndarray) -> np.ndarray:
-    """
-    Compute sample correlation matrix from (T × N) return matrix.
-    Demean → covariance → standardise → clip → force diagonal=1.
-    """
-    T, N = R.shape
-    Rc = R - R.mean(axis=0)
-    cov = (Rc.T @ Rc) / (T - 1)
-    sd = np.sqrt(np.diag(cov))
-    sd[sd < 1e-12] = 1.0
-    C = cov / np.outer(sd, sd)
-    np.fill_diagonal(C, 1.0)
-    return np.clip(C, -1.0, 1.0)
-
-
-# ─── Marchenko-Pastur Denoising ─────────────────────────────────────────────
-
-def mp_denoise(C: np.ndarray, Q: float) -> tuple:
-    """
-    Marchenko-Pastur eigenvalue clipping.
-
-    1. Decompose C = V Λ Vᵀ
-    2. MP upper edge: λ+ = (1 + 1/√Q)²
-    3. Clip noise eigenvalues (≤ λ+) to their mean
-    4. Reconstruct, re-normalise diagonal, project PSD
-
-    Parameters
-    ----------
-    C : (N, N) symmetric correlation matrix
-    Q : ratio T/N (number of observations / number of assets)
-
-    Returns
-    -------
-    C_clean : (N, N) denoised correlation matrix (PSD)
-    info    : dict with MP diagnostics
-    """
-    N = C.shape[0]
-    ev, evec = linalg.eigh(C)
-    ev   = np.real(ev)
-    evec = np.real(evec)
-
-    lambda_plus = (1.0 + np.sqrt(1.0 / Q)) ** 2
-
-    noise_mask = ev <= lambda_plus
-    n_noise  = int(noise_mask.sum())
-    n_signal = N - n_noise
-    mu_noise = ev[noise_mask].mean() if n_noise > 0 else 0.0
-
-    ev_clean = ev.copy()
-    ev_clean[noise_mask] = mu_noise
-
-    # Reconstruct and symmetrise
-    C_clean = evec @ np.diag(ev_clean) @ evec.T
-    C_clean = 0.5 * (C_clean + C_clean.T)
-
-    # Re-normalise diagonal to 1
-    d = np.sqrt(np.abs(np.diag(C_clean)))
-    d[d < 1e-12] = 1.0
-    C_clean /= np.outer(d, d)
-    np.fill_diagonal(C_clean, 1.0)
-    C_clean = np.clip(C_clean, -1.0, 1.0)
-
-    # PSD projection: shift so min eigenvalue ≥ 0
-    min_ev = linalg.eigvalsh(C_clean).min()
-    if min_ev < 0.0:
-        C_clean += (-min_ev + 1e-9) * np.eye(N)
-
-    info = dict(
-        lambda_plus    = float(lambda_plus),
-        n_noise        = n_noise,
-        n_signal       = n_signal,
-        noise_fraction = n_noise / N,
-        mu_noise       = float(mu_noise),
-        trace_original = float(ev.sum()),
-        trace_clean    = float(ev_clean.sum()),
-        trace_delta    = abs(float(ev.sum()) - float(ev_clean.sum())),
-        min_ev_clean   = float(linalg.eigvalsh(C_clean).min()),
-    )
-    return C_clean, info
-
-
-# ─── PMFG Construction ──────────────────────────────────────────────────────
-
-def build_pmfg(corr_matrix: np.ndarray, verbose: bool = True) -> nx.Graph:
-    """
-    Construct the Planar Maximally Filtered Graph (PMFG).
-
-    Greedy algorithm: add edges by descending |correlation| if the graph
-    remains planar.  Stops at 3(N-2) edges.
-
-    Parameters
-    ----------
-    corr_matrix : (N, N) symmetric MP-denoised correlation matrix
-    verbose     : print progress
-
-    Returns
-    -------
-    G : nx.Graph with N nodes and 3(N-2) edges
-        Edge attributes: 'weight' = |corr|, 'corr' = signed correlation
-    """
-    N = corr_matrix.shape[0]
-    max_edges = 3 * (N - 2)
-
-    # Vectorised edge extraction and sorting
-    rows, cols = np.triu_indices(N, k=1)
-    abs_corr    = np.abs(corr_matrix[rows, cols])
-    signed_corr = corr_matrix[rows, cols]
-
-    order = np.argsort(-abs_corr)
-    rows, cols       = rows[order], cols[order]
-    abs_corr         = abs_corr[order]
-    signed_corr      = signed_corr[order]
-    n_candidates     = len(rows)
-
-    if verbose:
-        print(f"  [PMFG] N={N}, max_edges={max_edges}, "
-              f"candidate_edges={n_candidates}")
-
-    G = nx.Graph()
-    G.add_nodes_from(range(N))
-
-    t0 = time.time()
-    added = checked = 0
-
-    for idx in range(n_candidates):
-        if added >= max_edges:
-            break
-        i, j = int(rows[idx]), int(cols[idx])
-        ac, sc = float(abs_corr[idx]), float(signed_corr[idx])
-        checked += 1
-
-        G.add_edge(i, j, weight=ac, corr=sc)
-        if nx.check_planarity(G)[0]:
-            added += 1
-            if verbose and added % 50 == 0:
-                print(f"    edges: {added}/{max_edges} "
-                      f"(checked {checked}, {time.time()-t0:.1f}s)")
-        else:
-            G.remove_edge(i, j)
-
-    if verbose:
-        print(f"  [PMFG] Complete: {added} edges in {time.time()-t0:.1f}s "
-              f"(checked {checked} candidates)")
-    return G
-
-
-# ─── Transition Matrix ──────────────────────────────────────────────────────
-
-def pmfg_transition_matrix(G: nx.Graph) -> tuple:
-    """
-    Build a row-stochastic transition matrix from the PMFG graph.
-
-    P_ij = w_ij / Σ_k w_ik   for edges (i,j) in G
-    P_ij = 0                   if (i,j) not in G
-
-    Returns
-    -------
-    P    : (N, N) row-stochastic transition matrix
-    info : dict with graph statistics
-    """
-    N = G.number_of_nodes()
-    A = np.zeros((N, N))
-    for i, j, data in G.edges(data=True):
-        w = data.get('weight', 1.0)
-        A[i, j] = A[j, i] = w
-
-    deg = A.sum(axis=1)
-    deg[deg < 1e-12] = 1e-12
-    P = A / deg[:, None]
-
-    info = dict(
-        n_nodes    = N,
-        n_edges    = G.number_of_edges(),
-        mean_degree= 2 * G.number_of_edges() / N,
-        min_degree = min(dict(G.degree()).values()) if N > 0 else 0,
-        max_degree = max(dict(G.degree()).values()) if N > 0 else 0,
-        density    = nx.density(G),
-    )
-    return P, info
-
-
 # ══════════════════════════════════════════════════════════════════════════════
-#  DATA DOWNLOAD & CLEANING  (run when executed as __main__)
+#  DATA DOWNLOAD & CLEANING 
 # ══════════════════════════════════════════════════════════════════════════════
 
 def download_and_clean():
     """Download Nifty 50 data, clean it, and save CSVs."""
-    import yfinance as yf
-
     os.makedirs(CFG["OUTPUT_DIR"], exist_ok=True)
 
     sep = "=" * 70
@@ -430,12 +215,12 @@ def download_and_clean():
 
     # ── SAVE ─────────────────────────────────────────────────────────────────
     paths = dict(
-        log_ret      = os.path.join(DATA_DIR, "clean_log_returns.csv"),
-        nifty        = os.path.join(DATA_DIR, "clean_nifty_index.csv"),
-        crash        = os.path.join(DATA_DIR, "clean_crash_labels.csv"),
-        meta         = os.path.join(DATA_DIR, "clean_metadata.csv"),
-        ticker_audit = os.path.join(DATA_DIR, "clean_ticker_audit.csv"),
-        config       = os.path.join(DATA_DIR, "clean_config.csv"),
+        log_ret      = os.path.join(PROCESSED_DIR, "clean_log_returns.csv"),
+        nifty        = os.path.join(PROCESSED_DIR, "clean_nifty_index.csv"),
+        crash        = os.path.join(PROCESSED_DIR, "clean_crash_labels.csv"),
+        meta         = os.path.join(PROCESSED_DIR, "clean_metadata.csv"),
+        ticker_audit = os.path.join(PROCESSED_DIR, "clean_ticker_audit.csv"),
+        config       = os.path.join(PROCESSED_DIR, "clean_config.csv"),
     )
 
     log_ret.to_csv(paths["log_ret"])
@@ -480,11 +265,9 @@ def download_and_clean():
     print(f"  MP λ+             : {lp:.4f}")
     print(f"  Rolling windows   : {n_windows}")
     print(f"  Crash days        : {n_crash} ({pct:.1f}%)")
-    print(f"\n  ✓ Clean data ready. Run walker.py next.\n")
+    print(f"\n  ✓ Clean data ready.\n")
 
     return log_ret, nifty_aligned, crash_labels, meta_df
 
-
-# ══════════════════════════════════════════════════════════════════════════════
 if __name__ == "__main__":
     download_and_clean()
