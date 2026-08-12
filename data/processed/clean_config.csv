@@ -1,0 +1,10 @@
+,value
+START,2010-01-01
+END,2025-03-31
+T_WINDOW,252
+STEP,21
+IMPUTE_WINDOW,10
+DROP_THRESH,0.8
+DRAWDOWN_THR,0.15
+PEAK_WINDOW,252
+OUTPUT_DIR,E:\GIthub-Repos\Quantum-Walker\quantum-walker\data\processed

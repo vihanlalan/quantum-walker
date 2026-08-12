@@ -8,6 +8,10 @@ import time
 import warnings
 warnings.filterwarnings("ignore")
 
+# Force UTF-8 output on Windows
+if sys.stdout.encoding != "utf-8":
+    sys.stdout.reconfigure(encoding="utf-8")
+
 import numpy as np
 import pandas as pd
 

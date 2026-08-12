@@ -1,0 +1,2 @@
+model,precision,recall,f1,lead_time_days,auc_roc,threshold,n_alerts,n_crash_days,n_total_days
+Quantum Szegedy Walker,0.0896551724137931,1.0,0.16455696202531644,47.0,0.5057071960297767,3.3030638694763184,145,13,168
