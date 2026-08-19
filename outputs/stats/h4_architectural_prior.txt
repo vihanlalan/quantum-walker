@@ -1,0 +1,12 @@
+============================================================
+H4: ARCHITECTURAL PRIOR (permutation test)
+============================================================
+  Model AUC-ROC       : 0.6983
+  Null mean AUC-ROC   : 0.4973 +/- 0.0831
+  Null 95th pctile    : 0.6397
+  z-score             : 2.42
+  p-value (permutation): 0.0050
+  N permutations      : 1000
+
+  VERDICT: H4 CONFIRMED (model AUC significantly > random, p=0.0050)
+============================================================

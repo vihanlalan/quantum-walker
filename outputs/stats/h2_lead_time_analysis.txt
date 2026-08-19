@@ -1,0 +1,19 @@
+============================================================
+H2: LEAD TIME ANALYSIS (days before crash onset)
+============================================================
+  Total crash onset events : 4
+  Events with advance signal: 2
+  Coverage rate             : 50.0%
+
+  Median lead time: 0.0 days
+  Mean lead time  : 0.0 days
+  Min / Max       : 0 / 0 days
+
+  --- Per-Crisis Breakdown ---
+    Onset 2011-08-04: NO advance signal detected
+    Onset 2012-05-16: first alert 2012-05-16, lead = 0 days
+    Onset 2016-01-18: first alert 2016-01-18, lead = 0 days
+    Onset 2020-03-24: NO advance signal detected
+
+  VERDICT: H2 NOT CONFIRMED (target >= 30 days, achieved 0.0 days)
+============================================================

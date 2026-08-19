@@ -1,0 +1,25 @@
+============================================================
+H1: PHASE TRANSITION TEST (tau_q: crash vs healthy)
+============================================================
+  N crash windows  : 13
+  N healthy windows: 155
+
+  Mean tau_q [crash]  : 3.7643 +/- 0.0230
+  Mean tau_q [healthy]: 3.7465 +/- 0.0257
+  Difference          : 0.0178
+
+  --- Welch's t-test ---
+  t-statistic: 2.5553
+  p-value    : 0.022457
+  Significant (p<0.001): NO
+
+  --- Effect Size ---
+  Cohen's d  : 0.6921
+  Magnitude  : medium (d>0.5)
+
+  --- Mann-Whitney U (non-parametric) ---
+  U-statistic: 1407.0
+  p-value    : 0.008929
+
+  VERDICT: H1 CONFIRMED
+============================================================

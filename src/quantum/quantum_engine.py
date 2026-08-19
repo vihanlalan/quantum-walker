@@ -254,36 +254,47 @@ def swap_registers(state: jnp.ndarray) -> jnp.ndarray:
     return swapped_matrix.flatten()
 
 
-def quantum_walk_step(psi_global: jnp.ndarray) -> jnp.ndarray:
+def quantum_walk_step(psi_global: jnp.ndarray,
+                      walk_steps: int = 1) -> jnp.ndarray:
     """
-    Execute one step of the parameterized Global Szegedy Walk.
+    Execute t steps of the parameterized Global Szegedy Walk.
 
-    Circuit (statevector level):
-      1. Start with |Psi_global> (the prepared market state)
-      2. SWAP registers A <-> B (creates interference with asymmetry)
-      3. Apply R_global = 2|Psi_global><Psi_global| - I
-      4. Return the resulting state
+    Circuit (statevector level, per step):
+      1. SWAP registers A <-> B (creates interference with asymmetry)
+      2. Apply R_global = 2|Psi_global><Psi_global| - I
 
-    The SWAP operator is critical: even though P is symmetric, the
-    50->64 embedding with zero-padding creates asymmetry in the
-    bipartite space. After SWAP, the state has nonzero amplitude in
-    padding regions of Register A, so R_global produces nontrivial
-    interference.
+    This is repeated `walk_steps` times using jax.lax.fori_loop so that
+    the loop is JIT-compatible, fully differentiable, and the number of
+    steps can be treated as a static integer without graph-unrolling.
+
+    Note: R_global always reflects against the ORIGINAL |Psi_global>
+    (not the evolved state). This is the correct Szegedy formulation —
+    the operator is parameterized by the market topology encoding, not
+    the current walker position.
+
+    For t=1 (default): matches the original single-step behaviour.
+    For t>=3: expected to show vanishing gradients (barren plateau).
 
     Parameters
     ----------
     psi_global : (4096,) normalized state vector encoding market topology
+    walk_steps : int, number of SWAP+R_global applications (default: 1)
 
     Returns
     -------
-    psi_out : (4096,) state after one walk step
+    psi_out : (4096,) state after t walk steps
     """
-    # Step 1: Apply SWAP to create a state different from |Psi_global>
-    psi_swapped = swap_registers(psi_global)
-
-    # Step 2: Apply R_global reflection against |Psi_global>
+    # Build the R_global operator closure once (reflects against fixed psi_global)
     r_global = apply_r_global(psi_global)
-    psi_out = r_global(psi_swapped)
+
+    def _walk_body(_, psi):
+        """One walk step: SWAP then reflect."""
+        psi_swapped = swap_registers(psi)
+        return r_global(psi_swapped)
+
+    # fori_loop is JIT-safe and differentiable for static loop counts
+    # For walk_steps=1, this is identical to the original single-step.
+    psi_out = jax.lax.fori_loop(0, walk_steps, _walk_body, psi_global)
 
     return psi_out
 
@@ -409,14 +420,15 @@ def contrastive_margin_loss(tau_q: jnp.ndarray,
 # ============================================================================
 
 def forward_pass(theta: jnp.ndarray,
-                 pmfg_mask: jnp.ndarray) -> jnp.ndarray:
+                 pmfg_mask: jnp.ndarray,
+                 walk_steps: int = 1) -> jnp.ndarray:
     """
     End-to-end differentiable forward pass: Theta -> P -> |Psi> -> Walk -> tau_q
 
     Pipeline:
       1. theta_to_transition_matrix: Theta -> P (differentiable preprocessing)
       2. prepare_state_vector: P -> |Psi_global> (zero-pad + L2 normalize)
-      3. quantum_walk_step: |Psi_global> -> |Psi_out> (SWAP + R_global)
+      3. quantum_walk_step: |Psi_global> -> |Psi_out> (SWAP + R_global, t times)
       4. measure_register_a: |Psi_out> -> probs_A (partial trace)
       5. compute_tau_q: probs_A -> tau_q (Shannon entropy)
 
@@ -424,8 +436,9 @@ def forward_pass(theta: jnp.ndarray,
 
     Parameters
     ----------
-    theta     : (N, N) trainable weight matrix
-    pmfg_mask : (N, N) binary PMFG adjacency mask (frozen)
+    theta      : (N, N) trainable weight matrix
+    pmfg_mask  : (N, N) binary PMFG adjacency mask (frozen)
+    walk_steps : int, number of walk steps t (default: 1)
 
     Returns
     -------
@@ -440,8 +453,8 @@ def forward_pass(theta: jnp.ndarray,
     # Qubit mapping
     psi_global = prepare_state_vector(P)
 
-    # Quantum walk step (SWAP + R_global)
-    psi_out = quantum_walk_step(psi_global)
+    # Quantum walk (t steps of SWAP + R_global)
+    psi_out = quantum_walk_step(psi_global, walk_steps=walk_steps)
 
     # Partial trace: measure Register A
     probs_A = measure_register_a(psi_out)
@@ -454,7 +467,8 @@ def forward_pass(theta: jnp.ndarray,
 
 def loss_fn(theta: jnp.ndarray,
             pmfg_mask: jnp.ndarray,
-            label: jnp.ndarray) -> jnp.ndarray:
+            label: jnp.ndarray,
+            walk_steps: int = 1) -> jnp.ndarray:
     """
     Full loss computation: Theta -> tau_q -> contrastive loss.
 
@@ -462,13 +476,14 @@ def loss_fn(theta: jnp.ndarray,
 
     Parameters
     ----------
-    theta     : (N, N) trainable weight matrix
-    pmfg_mask : (N, N) binary PMFG adjacency mask
-    label     : scalar, 0 = healthy, 1 = crash
+    theta      : (N, N) trainable weight matrix
+    pmfg_mask  : (N, N) binary PMFG adjacency mask
+    label      : scalar, 0 = healthy, 1 = crash
+    walk_steps : int, number of walk steps t (default: 1)
 
     Returns
     -------
     loss : scalar, contrastive margin loss
     """
-    tau_q = forward_pass(theta, pmfg_mask)
+    tau_q = forward_pass(theta, pmfg_mask, walk_steps=walk_steps)
     return contrastive_margin_loss(tau_q, label)

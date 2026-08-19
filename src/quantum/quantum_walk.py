@@ -36,6 +36,9 @@ from src.quantum.quantum_engine import (
     MARGIN_HIGH, MARGIN_LOW,
 )
 
+# Diagnostic logger (optional — zero overhead when disabled)
+from src.quantum.training_logger import TrainingLogger
+
 
 # ══════════════════════════════════════════════════════════════════════════════
 #  CONFIGURATION
@@ -105,6 +108,8 @@ def train_quantum_walker(
     theta_init: jnp.ndarray = None,
     rng_key: jax.random.PRNGKey = None,
     cfg: dict = None,
+    logger: TrainingLogger = None,
+    theta_prev: jnp.ndarray = None,
 ) -> dict:
     """
     Train the quantum walker on a single rolling window.
@@ -153,6 +158,9 @@ def train_quantum_walker(
     optimizer = optax.adam(learning_rate=cfg["LEARNING_RATE"])
     opt_state = optimizer.init(theta)
 
+    # Extract walk_steps as a plain Python int (static for JIT tracing)
+    walk_steps = int(cfg.get("walk_steps", 1))
+
     # -- JIT-compiled training step ----------------------------------------
     # value_and_grad computes loss AND gradient in a single pass
     # (avoids redundant forward pass that was doubling compute time)
@@ -160,29 +168,52 @@ def train_quantum_walker(
 
     @jax.jit
     def train_step(theta, opt_state, pmfg_mask, label):
-        loss_val, grads = val_and_grad_fn(theta, pmfg_mask, label)
+        loss_val, grads = val_and_grad_fn(theta, pmfg_mask, label, walk_steps)
         updates, new_opt_state = optimizer.update(grads, opt_state, theta)
         new_theta = optax.apply_updates(theta, updates)
         return new_theta, new_opt_state, loss_val
 
     # -- Training loop (micro-batched) -------------------------------------
-    n_steps = cfg["TRAIN_STEPS"]
+    n_steps   = cfg["TRAIN_STEPS"]
     final_loss = 0.0
     actual_steps = 0
+    prev_loss    = float("inf")
 
     for step in range(n_steps):
         theta, opt_state, current_loss = train_step(
             theta, opt_state, pmfg_mask, label_jnp
         )
-        final_loss = float(current_loss)
+        final_loss   = float(current_loss)
         actual_steps = step + 1
 
+        # -- Diagnostic logging -------------------------------------------
+        if logger is not None and logger.enabled:
+            # Compute grad norm for logging (cheap: one extra pass)
+            _, grads = jax.value_and_grad(loss_fn, argnums=0)(
+                theta, pmfg_mask, label_jnp, walk_steps
+            )
+            grad_norm = float(jnp.sqrt(jnp.sum(grads ** 2)))
+            tau_q_mid = float(forward_pass(theta, pmfg_mask, walk_steps=walk_steps))
+            logger.log_step(
+                step=step,
+                loss=final_loss,
+                grad_norm=grad_norm,
+                theta=theta,
+                tau_q=tau_q_mid,
+            )
+
         # Early stopping: if loss is negligible, stop
-        if final_loss < cfg["EARLY_STOP_EPS"]:
+        if final_loss < float(cfg["EARLY_STOP_EPS"]):
             break
+        prev_loss = final_loss
 
     # -- Final forward pass for tau_q --------------------------------------
-    tau_q = float(forward_pass(theta, pmfg_mask))
+    tau_q = float(forward_pass(theta, pmfg_mask, walk_steps=walk_steps))
+
+    # -- Finalize logger ---------------------------------------------------
+    if logger is not None:
+        logger.finalize(theta_final=theta, theta_prev=theta_prev)
+        logger.save()
 
     return dict(
         theta       = theta,
@@ -202,6 +233,9 @@ def rolling_quantum_analysis(
     T_window: int = 252,
     step: int = 21,
     cfg: dict = None,
+    warm_start: bool = True,
+    config_name: str = "default",
+    log_steps: bool = False,
 ) -> pd.DataFrame:
     """
     Run the quantum walker across all rolling windows with warm-started Θ.
@@ -241,7 +275,7 @@ def rolling_quantum_analysis(
     print(f"  N={N}  T_window={T_window}  Q={Q:.4f}")
     print(f"  Total windows: {n_windows} (step={step} days)")
     print(f"  Training: {cfg['TRAIN_STEPS']} steps/window, "
-          f"lr={cfg['LEARNING_RATE']}, warm-start=True")
+          f"lr={cfg['LEARNING_RATE']}, warm-start={warm_start}")
     print(f"{sep}")
 
     # ── Initialize warm-start state ──────────────────────────────────────
@@ -273,12 +307,26 @@ def rolling_quantum_analysis(
 
         # ── Step 3: Train quantum walker ────────────────────────────────
         rng_key, subkey = jax.random.split(rng_key)
+        
+        logger = TrainingLogger(
+            config_name=config_name,
+            window_id=i,
+            window_date=date_end.strftime("%Y-%m-%d"),
+            label=int(label),
+            enabled=log_steps
+        )
+        
+        # Determine initialization based on warm_start flag
+        theta_init = theta_current if warm_start else None
+        
         result = train_quantum_walker(
             pmfg_mask=pmfg_mask,
             label=label,
-            theta_init=theta_current,
+            theta_init=theta_init,
             rng_key=subkey,
             cfg=cfg,
+            logger=logger,
+            theta_prev=theta_current,
         )
 
         # ── Step 4: Warm-start for next window ─────────────────────────

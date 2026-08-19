@@ -1,0 +1,8 @@
+model,precision,recall,f1,lead_time_days,auc_roc,threshold,n_alerts,n_crash_days,n_total_days
+ablation_threshold__threshold_method_fixed_margin,0.0,0.0,0.0,,0.7478908188585608,,0,13,168
+ablation_threshold__threshold_method_percentile_75,0.2692307692307692,0.5384615384615384,0.358974358974359,0.0,0.7478908188585608,,26,13,168
+ablation_threshold__threshold_method_percentile_85,0.46153846153846156,0.46153846153846156,0.46153846153846156,0.0,0.7478908188585608,,13,13,168
+ablation_threshold__threshold_method_percentile_90,0.42857142857142855,0.23076923076923078,0.3,0.0,0.7478908188585608,,7,13,168
+ablation_threshold__threshold_method_rolling_zscore_1_5,1.0,0.23076923076923078,0.375,0.0,0.7478908188585608,,3,13,168
+ablation_threshold__threshold_method_rolling_zscore_2_0,0.0,0.0,0.0,,0.7478908188585608,,0,13,168
+ablation_threshold__threshold_method_otsu,0.11594202898550725,0.6153846153846154,0.1951219512195122,0.0,0.7478908188585608,,69,13,168

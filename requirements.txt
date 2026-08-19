@@ -13,3 +13,4 @@ jax>=0.4.20               # Autograd + JIT compilation (pure statevector sim)
 jaxlib>=0.4.20            # JAX backend (CPU; use jax[cuda] for GPU)
 optax>=0.1.7              # Adam optimizer for Theta training
 pennylane>=0.35.0         # QML framework (reference; walk uses pure JAX)
+PyYAML>=6.0.0             # Experiment runner config

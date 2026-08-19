@@ -10,6 +10,9 @@ from sklearn.metrics import (
     roc_auc_score,
 )
 
+# New causal threshold generator
+from src.classical.threshold import generate_alerts
+
 # ─── Spectral Gap Math ──────────────────────────────────────────────────────
 
 def pmfg_spectral_gap(P: np.ndarray) -> dict:
@@ -89,29 +92,7 @@ def identify_crash_periods(
     is_crash = (drawdown < -drawdown_threshold).astype(int)
     return is_crash
 
-def generate_alerts(
-    mixing_time: pd.Series,
-    threshold_percentile: float = 25,
-    direction: str = "below",
-) -> tuple:
-    """
-    Generate binary alerts from the mixing time signal.
 
-    For classical walker on PMFG:
-      Hypothesis: mixing time DECREASES during crash
-      → alert when mixing time drops BELOW a threshold
-    """
-    # Use first 30% of data as calibration window
-    n_cal = max(int(len(mixing_time) * 0.30), 10)
-    cal_data = mixing_time.iloc[:n_cal]
-    threshold = np.percentile(cal_data.dropna(), threshold_percentile)
-
-    if direction == "below":
-        alerts = (mixing_time < threshold).astype(int)
-    else:
-        alerts = (mixing_time > threshold).astype(int)
-
-    return alerts, threshold
 
 def compute_lead_time(
     alerts: pd.Series,
@@ -144,6 +125,8 @@ def compute_benchmarks(
     mixing_time_col: str = "mixing_time_pmfg",
     model_name: str = "Classical Walker",
     direction: str = "below",
+    threshold_method: str = "fixed_margin",
+    margin: float = None,
 ) -> dict:
     """
     Full benchmark suite for a crash prediction model.
@@ -155,7 +138,16 @@ def compute_benchmarks(
     crash_labels = identify_crash_periods(spx_aligned)
     mixing_time = results[mixing_time_col]
 
-    alerts, threshold = generate_alerts(mixing_time, direction=direction)
+    alerts = generate_alerts(
+        mixing_time, 
+        method=threshold_method, 
+        direction=direction, 
+        margin=margin
+    )
+    
+    # Threshold value isn't a single scalar anymore for causal methods
+    # We just set it to NaN in the output dict
+    threshold = float("nan") if margin is None else margin
 
     valid = crash_labels.notna() & alerts.notna() & mixing_time.notna()
     y_true = crash_labels[valid].values

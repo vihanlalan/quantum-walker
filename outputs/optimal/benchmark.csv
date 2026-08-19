@@ -1,0 +1,2 @@
+model,precision,recall,f1,lead_time_days,auc_roc,threshold,n_alerts,n_crash_days,n_total_days
+optimal,0.46153846153846156,0.46153846153846156,0.46153846153846156,0.0,0.7478908188585608,,13,13,168

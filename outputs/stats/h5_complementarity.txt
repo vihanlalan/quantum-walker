@@ -1,0 +1,13 @@
+============================================================
+H5: COMPLEMENTARITY (McNemar's test)
+============================================================
+  Quantum-only   : F1=0.3846, F2=0.3846
+  Ensemble (OR)  : F1=0.3704, F2=0.3788
+
+  McNemar's test (Q-only vs Ensemble):
+    b (Q wrong, Ens right) : 0
+    c (Q right, Ens wrong) : 1
+    p-value                : 1.0000
+
+  VERDICT: H5 NOT CONFIRMED (Ensemble F1=0.3704 > Quantum F1=0.3846)
+============================================================

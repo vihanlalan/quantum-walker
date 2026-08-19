@@ -1,0 +1,153 @@
+# ============================================================================
+#  Quantum Walker — Experiment Configuration
+#  Single source of truth for all hyperparameter combinations.
+#
+#  Usage:
+#    python experiments/run_experiment.py --ablation train_steps
+#    python experiments/run_experiment.py --ablation walk_depth
+#    python experiments/run_experiment.py --single --config optimal
+# ============================================================================
+
+# -- Base configuration (current working defaults) ----------------------------
+base:
+  # Data
+  T_window: 252          # Rolling window length in trading days (1 year)
+  step_days: 21          # Window stride in trading days (~1 month)
+  
+  # Quantum engine
+  N_QUBITS: 6            # Qubits per register (DIM_A = DIM_B = 64)
+  walk_steps: 1          # Number of R_global applications per circuit
+
+  # Training
+  learning_rate: 0.01    # Adam learning rate
+  train_steps: 20        # Gradient steps per window (current baseline)
+  theta_init_scale: 0.1  # Std dev of random normal init for Theta
+  early_stop_eps: 1.0e-5   # Stop if |loss_t - loss_{t-1}| < eps
+  warm_start: true       # Carry Theta across rolling windows
+  seed: 42               # Global random seed for reproducibility
+
+  # Threshold
+  threshold_method: percentile_85   # Alert generation method
+
+  # Logging
+  log_steps: true        # Record per-step diagnostics (set false for speed)
+  log_every_n: 5         # Log step diagnostics every N steps (reduce I/O)
+
+
+# -- Recommended optimal configuration (after ablation) ----------------------
+optimal:
+  inherit: base
+  learning_rate: 0.005
+  train_steps: 5
+  early_stop_eps: 1.0e-5
+  threshold_method: percentile_85
+  log_steps: true
+  log_every_n: 1
+
+
+# ============================================================================
+#  ABLATION 1 — Training Budget (K steps)
+#  Vary train_steps, fix everything else at base.
+#  Primary experiment — produces Fig 5 (F1 vs K curve).
+# ============================================================================
+ablation_train_steps:
+  inherit: base
+  threshold_method: percentile_85
+  log_steps: true
+  log_every_n: 1
+  vary:
+    train_steps: [5, 10, 20, 50, 75, 100, 150, 200, 500]
+
+
+# ============================================================================
+#  ABLATION 2 — Learning Rate
+#  Vary lr at optimal K*, confirm lr=0.005 is best.
+# ============================================================================
+ablation_learning_rate:
+  inherit: base
+  train_steps: 5
+  threshold_method: percentile_85
+  vary:
+    learning_rate: [0.001, 0.005, 0.01, 0.05, 0.1]
+
+
+# ============================================================================
+#  ABLATION 3 — Walk Depth (t steps)
+#  Vary number of R_global applications.
+#  Tests barren plateau hypothesis: t=1 is optimal.
+# ============================================================================
+ablation_walk_depth:
+  inherit: base
+  train_steps: 5
+  learning_rate: 0.005
+  threshold_method: percentile_85
+  vary:
+    walk_steps: [1, 2, 3, 5]
+
+
+# ============================================================================
+#  ABLATION 4 — Warm-Start vs Cold-Start
+# ============================================================================
+ablation_warmstart:
+  inherit: base
+  train_steps: 5
+  learning_rate: 0.005
+  threshold_method: percentile_85
+  vary:
+    warm_start: [true, false]
+
+
+# ============================================================================
+#  ABLATION 5 — Window Size (T_window)
+#  Tests sensitivity to the rolling window length.
+# ============================================================================
+ablation_window_size:
+  inherit: base
+  train_steps: 5
+  learning_rate: 0.005
+  threshold_method: percentile_85
+  vary:
+    T_window: [126, 189, 252, 378]
+
+
+# ============================================================================
+#  ABLATION 6 — Threshold Calibration
+#  Compare all threshold methods at optimal K*.
+# ============================================================================
+ablation_threshold:
+  inherit: optimal
+  vary:
+    threshold_method:
+      - fixed_margin
+      - percentile_75
+      - percentile_85
+      - percentile_90
+      - rolling_zscore_1_5
+      - rolling_zscore_2_0
+      - otsu
+
+
+# ============================================================================
+#  SPECIAL — Architecture Prior Test (K=0, random Theta)
+#  Tests whether the walk *architecture* encodes market priors.
+# ============================================================================
+architecture_prior:
+  inherit: base
+  train_steps: 0         # Zero gradient steps — pure random Theta
+  warm_start: false      # Fresh random init each window
+  log_steps: false
+  threshold_method: percentile_85
+
+
+# ============================================================================
+#  ABLATION 7 — Universe Size (N assets)
+#  Tests robustness: N=20 (Nifty 20), N=30, N=47 (full Nifty 50 available)
+#  Key paper claim: signal quality scales with N; qubit overhead = O(log N)
+# ============================================================================
+ablation_universe_size:
+  inherit: base
+  train_steps: 5
+  learning_rate: 0.005
+  threshold_method: percentile_85
+  vary:
+    n_assets: [20, 30, 47]

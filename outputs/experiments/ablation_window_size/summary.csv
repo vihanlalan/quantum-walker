@@ -1,0 +1,5 @@
+model,precision,recall,f1,lead_time_days,auc_roc,threshold,n_alerts,n_crash_days,n_total_days
+ablation_window_size__T_window_126,0.0,0.0,0.0,,0.27547169811320754,,35,15,174
+ablation_window_size__T_window_189,0.04,0.06666666666666667,0.05,31.0,0.3572649572649572,,25,15,171
+ablation_window_size__T_window_252,0.46153846153846156,0.46153846153846156,0.46153846153846156,0.0,0.7478908188585608,,13,13,168
+ablation_window_size__T_window_378,0.0,0.0,0.0,,0.6260683760683761,,12,6,162
