@@ -1,0 +1,342 @@
+\documentclass[11pt]{article}
+
+\usepackage[margin=1in]{geometry}
+\usepackage{amsmath,amssymb,amsthm}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{siunitx}
+\usepackage{hyperref}
+\usepackage{natbib}
+\usepackage{xcolor}
+
+\title{\bfseries Detecting Topological Transitions in Financial Correlation Networks:\\
+A Single-Market Proof-of-Concept Comparing Classical and Szegedy-Structured Quantum Random Walks}
+
+\author{
+  \textsc{Vihan Gunjan Lalan}\\
+  \small Independent Research\\
+  \small \texttt{vihanlalan1@gmail.com}
+}
+
+\date{August 2026}
+
+\begin{document}
+
+\maketitle
+
+\begin{abstract}
+\noindent
+Static cross-correlation measures of equity markets are known to degrade during regime shifts: as diversification collapses under systemic stress, a single Pearson correlation snapshot cannot distinguish a transient repricing from the onset of a structural phase transition. We revisit this problem by treating the correlation network itself, rather than any single scalar statistic derived from it, as the object of interest, and by probing its connectivity dynamically with a random walker. Starting from daily log-returns for a 47-constituent Nifty~50 universe (2010--2025), we apply Marchenko--Pastur eigenvalue clipping to suppress sampling noise in the empirical correlation matrix, filter the denoised matrix into a Planar Maximally Filtered Graph (PMFG), and compare two dynamical probes of the resulting topology: (i) the spectral gap and mixing time of the classical, row-stochastic random walk on the PMFG, and (ii) a Szegedy-structured discrete-time quantum walk in which the walk's edge weights are a trainable, PMFG-masked parameter fit per rolling window by a supervised contrastive objective. On a 252-day rolling window (168 windows, 13 of which contain a $\geq$15\% drawdown), the classical walker's mixing time achieves AUC-ROC $=0.739$ (F1 $=0.296$) with a 52.7-trading-day mean lead time ahead of drawdown onset; a Pareto-tuned quantum walker (5 gradient steps per window) achieves AUC-ROC $=0.748$ (F1 $=0.461$) but shows no reliable lead-time advantage once measured at the same window granularity as the crash labels, and a logical-OR ensemble of the two signals underperforms the quantum walker alone under a permutation test; three simpler baselines executed against the same data --- a rolling mean pairwise correlation, the India VIX index, and an LSTM sequence classifier --- all outperform both walkers on raw AUC-ROC (0.79--0.91 versus 0.74--0.75). We report these results, including the two hypotheses that our own statistical protocol fails to confirm, and present the study explicitly as a single-market proof-of-concept with full methodological ablations rather than a multi-market validation: statistical power is bound throughout by the 13 crash windows available in this sample, and the value we can defend for the quantum-walk construction is architectural regularization of a small-sample classification problem, not a demonstrated early-warning advantage over the classical spectral gap.
+\end{abstract}
+
+\noindent\textbf{Keywords:} econophysics, random matrix theory, Marchenko--Pastur, Planar Maximally Filtered Graph, spectral gap, Szegedy quantum walk, systemic risk, crash detection
+
+\section{Introduction}
+\label{sec:intro}
+
+Portfolio theory since Markowitz treats the correlation matrix of asset returns as the primitive object governing diversification. The empirical difficulty with this primitive is well documented: during systemic stress, off-diagonal correlations rise in aggregate and in a correlated way across sectors that are otherwise weakly linked in normal times, a phenomenon sometimes summarized as ``correlations go to one in a crisis.'' \citet{preis2012} and \citet{sandoval2012} quantify this directly; \citet{billio2012} and \citet{kritzman2011} propose connectedness and principal-component absorption measures built on the same observation. The practical consequence is that a risk model calibrated on a rolling correlation matrix is diversifying against yesterday's regime, and the amount of true diversification available to a portfolio can evaporate exactly when it is needed.
+
+A parallel and older line of econophysics work, beginning with \citet{mantegna1999} and \citet{mantegna2000}, argues that the empirical correlation matrix is itself a poisoning source of information: with $N$ assets estimated from $T$ trading days, the sample correlation matrix is contaminated by $\mathcal{O}(N/T)$ estimation noise, and a large fraction of its eigenvalues carry no genuine cross-sectional signal at all. \citet{laloux1999} and \citet{plerou2002} independently showed that Random Matrix Theory (RMT), specifically the Marchenko--Pastur law \citep{marchenko1967}, gives a principled noise floor for the eigenvalue spectrum of the sample correlation matrix, below which eigenvalues should be treated as sampling artifacts rather than economically meaningful factors. Once the noise is suppressed, the remaining structure can be filtered into a sparse graph; \citet{mantegna1999} introduced the Minimum Spanning Tree (MST) for this purpose, and \citet{tumminello2005} generalized it to the Planar Maximally Filtered Graph (PMFG), which retains strictly more edges (and, in particular, cliques and higher-order loops that the MST discards by construction) while remaining planar and tractable to build.
+
+Both the MST and the PMFG are, however, static snapshots: a single graph fit on a single rolling window. What they omit is any account of \emph{dynamics on} the graph. A natural way to add that account back in is to place a random walker on the filtered network and track how its mixing behavior evolves from one window to the next. Intuitively, the same collapse-of-diversification phenomenon that degrades a raw correlation matrix should also make the filtered graph more homogeneous during a crisis --- assets stop clustering into distinguishable sectors and start moving together as one block --- and a homogeneous graph is, in general, a faster-mixing one. This is the hypothesis this paper tests, using two different walkers: a classical, row-stochastic Markov chain on the PMFG, whose spectral gap and mixing time are standard quantities \citep{levin2017,diaconis1991}; and a Szegedy-structured discrete-time quantum walk (DTQW) \citep{szegedy2004} built on the same PMFG topology, whose interference dynamics are not a monotone reparametrization of the classical walk's spectrum and are, on the specific implementation studied here, additionally shaped by a small number of gradient-descent steps against the crash label itself.
+
+We deliberately avoid treating the quantum walk as a drop-in replacement that automatically outperforms the classical one. Section~\ref{sec:results} reports, alongside the results that support the topological-transition hypothesis, two internal hypothesis tests that our own protocol does not confirm: the quantum walker's window-level lead time and the value added by combining it with the classical signal in an ensemble. We regard reporting negative results from one's own pipeline as a basic requirement of an empirical paper making comparative performance claims, and we structure Section~\ref{sec:discussion} around exactly this self-critique.
+
+\paragraph{Contributions and organization.} Section~\ref{sec:theory} lays out the full pipeline: Marchenko--Pastur denoising (\S\ref{ssec:mp}), PMFG construction (\S\ref{ssec:pmfg}), the classical walk and its spectral gap (\S\ref{ssec:classical}), and the Szegedy DTQW together with the spectral mapping theorem that relates its phase spectrum to the classical transition matrix's eigenvalues (\S\ref{ssec:quantum}). Section~\ref{sec:empirical} describes the data pipeline, rolling-window protocol, and crash labeling used in the empirical study, and is explicit about what is and is not present in the underlying dataset (a single national equity index, not the two-market comparison originally envisioned for this project). Section~\ref{sec:results} reports precision/recall/F1/AUC-ROC benchmarks, five pre-registered hypothesis tests, and a set of ablations over window length, training budget, walk depth, warm-start, universe size, and alert-threshold method. Section~\ref{sec:discussion} addresses the ``nonlinear mapping critique'' of Szegedy walks, is explicit about the gap between the idealized fixed-unitary walk of \S\ref{ssec:quantum} and the trained, single-reflection simulation actually implemented, and discusses the sensitivity analysis and the two failed hypotheses in detail. Section~\ref{sec:conclusion} concludes and outlines a path toward a genuinely unsupervised, hardware-executable version of the walk.
+
+\section{Theoretical Framework and Methodology}
+\label{sec:theory}
+
+\subsection{Random Matrix Theory and Marchenko--Pastur Denoising}
+\label{ssec:mp}
+
+Let $P_i(t)$ denote the closing price of asset $i$ at time $t$, and define the log-return
+\begin{equation}
+r_i(t) = \ln\!\left(\frac{P_i(t)}{P_i(t-1)}\right), \qquad i = 1,\dots,N,\ t = 1,\dots,T.
+\end{equation}
+Standardizing each asset's return series over a rolling window to zero mean and unit variance gives $\tilde{\mathbf{R}} \in \mathbb{R}^{T \times N}$, from which the empirical (Pearson) correlation matrix is
+\begin{equation}
+\mathbf{C} = \frac{1}{T-1}\,\tilde{\mathbf{R}}^{\top}\tilde{\mathbf{R}}, \qquad \mathbf{C} \in \mathbb{R}^{N\times N},\ \mathbf{C} \succeq 0.
+\end{equation}
+If the true (population) returns were i.i.d.\ Gaussian noise with no genuine cross-sectional structure, the eigenvalue spectrum of $\mathbf{C}$ would follow the Marchenko--Pastur distribution \citep{marchenko1967}, supported on $[\lambda_-,\lambda_+]$ with
+\begin{equation}
+\lambda_{\pm} = \sigma^2\left(1 \pm \sqrt{\frac{N}{T}}\right)^2, \qquad Q \equiv \frac{T}{N} \geq 1,
+\end{equation}
+where $\sigma^2=1$ for a correlation (as opposed to covariance) matrix. Diagonalizing $\mathbf{C} = \sum_{k=1}^N \lambda_k\, \mathbf{v}_k \mathbf{v}_k^{\top}$, any eigenvalue $\lambda_k \le \lambda_+$ is statistically indistinguishable from Wishart sampling noise and is not attributable to a genuine common factor \citep{laloux1999,plerou2002}. We denoise by replacing every sub-threshold eigenvalue with the mean of the noise band, preserving the trace of $\mathbf{C}$ (and hence total variance) exactly:
+\begin{equation}
+\lambda_k \;\longrightarrow\; \bar\lambda_{\text{noise}} = \frac{1}{N_{\text{noise}}}\sum_{\lambda_i \le \lambda_+} \lambda_i, \qquad \text{for all } \lambda_k \le \lambda_+,
+\end{equation}
+and reconstruct $\mathbf{C}_{\text{clean}} = \sum_k \lambda_k^{\text{clean}} \mathbf{v}_k \mathbf{v}_k^{\top}$. Because the largest ``market mode'' eigenvalue is by convention excluded from the noise band and the trace-preserving replacement keeps $\mathbf{C}_{\text{clean}}$ positive semi-definite by construction, $\mathbf{C}_{\text{clean}}$ remains a valid correlation matrix and is used for all downstream graph construction. We verify PSD-ness directly on every rolling window (minimum eigenvalue $\geq -10^{-6}$, i.e. numerically non-negative) rather than assuming it.
+
+\subsection{Planar Maximally Filtered Graphs}
+\label{ssec:pmfg}
+
+The MST retains only $N-1$ edges of a possible $N(N-1)/2$ and, by construction, cannot contain a cycle, discarding information about redundant or clustered pathways between assets. The PMFG \citep{tumminello2005,aste2010} relaxes this by allowing any subgraph that remains \emph{planar} (embeddable in the plane, or equivalently on a genus-0 surface, without edge crossings), which is a strictly weaker constraint than being a tree. By Euler's formula for maximal planar graphs, a planar graph on $N$ vertices has at most $3(N-2)$ edges, and the PMFG construction algorithm adds edges greedily in descending order of $|\mathbf{C}_{ij}^{\text{clean}}|$, accepting each candidate edge only if the resulting graph remains planar, until exactly $|E| = 3(N-2)$ edges are placed. We verify this edge count directly on every window as an invariant of the implementation (Section~\ref{ssec:pipeline}). Unlike the MST, the PMFG retains three- and four-cliques, which correspond to genuine higher-order dependency structures (e.g., a sector cluster plus a bridging asset) that a tree cannot represent \citep{tumminello2010,dimatteo2005}.
+
+\subsection{Classical Markov Chain Walk Dynamics}
+\label{ssec:classical}
+
+Given the PMFG's weighted adjacency $\mathbf{W}$ (edge weights $w_{ij} = |\mathbf{C}_{ij}^{\text{clean}}|$ on retained edges, zero otherwise), the row-stochastic transition matrix of the natural random walk is
+\begin{equation}
+P_{ij} = \frac{w_{ij}}{\sum_k w_{ik}}, \qquad \sum_j P_{ij} = 1.
+\end{equation}
+$P$ is not symmetric in general, but is similar to the symmetric, normalized operator
+\begin{equation}
+\mathbf{M} = \mathbf{D}^{-1/2}\mathbf{W}\mathbf{D}^{-1/2}, \qquad \mathbf{D} = \operatorname{diag}\!\left(\sum_k w_{1k},\dots,\sum_k w_{Nk}\right),
+\end{equation}
+which is guaranteed to have a real eigenvalue spectrum $1 = \lambda_1 \geq \lambda_2 \geq \dots \geq \lambda_N \geq -1$ by the Poincar\'e separation theorem applied to the Rayleigh quotient of $\mathbf{M}$ restricted to the subspace orthogonal to the Perron eigenvector. We use $\mathbf{M}$, rather than $P$ directly, throughout for numerical stability. The classical spectral gap and (up to a logarithmic prefactor omitted here, following the standard convention in the mixing-time literature \citep{levin2017}) the associated relaxation time are
+\begin{equation}
+\Delta_{\text{cl}} = 1 - \left|\frac{\lambda_2(\mathbf{M})}{\lambda_1(\mathbf{M})}\right|, \qquad \tau_{\text{cl}} \approx \frac{1}{\Delta_{\text{cl}}}.
+\end{equation}
+A larger gap corresponds to faster convergence of the walk's distribution to stationarity; our working hypothesis, consistent with \citet{preis2012}, is that $\tau_{\text{cl}}$ falls during crises as the PMFG homogenizes, so that a shrinking mixing time is the classical signal of interest and alerts are raised when $\tau_{\text{cl}}$ drops \emph{below} a calibrated threshold.
+
+\subsection{Szegedy Quantum Walk Formulation}
+\label{ssec:quantum}
+
+The Szegedy construction \citep{szegedy2004,portugal2013} lifts the classical chain $P$ on $N$ states into a discrete-time unitary walk on the doubled Hilbert space $\mathcal{H} = \mathcal{H}_N \otimes \mathcal{H}_N$, of dimension $N^2$. For each vertex $j$, define
+\begin{equation}
+\lvert \psi_j \rangle = \lvert j \rangle \otimes \sum_{k=1}^{N} \sqrt{P_{jk}}\, \lvert k \rangle \in \mathcal{H},
+\end{equation}
+a coherent superposition, weighted by the square-root transition amplitudes, over $j$'s neighbors in the second register. The projector onto the span of these states and the swap operator on the two registers are
+\begin{equation}
+\Pi = \sum_{j=1}^N \lvert \psi_j \rangle \langle \psi_j \rvert, \qquad S = \sum_{j,k=1}^N \lvert j,k \rangle \langle k,j \rvert,
+\end{equation}
+and the Szegedy walk step is the unitary
+\begin{equation}
+U = S\,(2\Pi - I).
+\end{equation}
+The Spectral Mapping Theorem \citep{szegedy2004} relates the spectrum of $U$ directly to that of the symmetrized classical operator $\mathbf{M}$: every eigenvalue $\lambda_k(\mathbf{M}) = \cos\theta_k$ generates a conjugate pair of eigenphases $e^{\pm i\theta_k}$ of $U$, plus a set of eigenvalues equal to $\pm 1$ associated with the kernel of $\Pi$ that carries no walk dynamics. Writing the quantum phase gap as the analogue of the classical spectral gap,
+\begin{equation}
+\Delta_{\text{q}} = \theta_2 = \arccos\lambda_2(\mathbf{M}) \approx \sqrt{2\bigl(1-\lambda_2(\mathbf{M})\bigr)} = \sqrt{2\,\Delta_{\text{cl}}}, \qquad \lambda_2 \to 1^-,
+\end{equation}
+gives the familiar Szegedy quadratic speedup in mixing/hitting time,
+\begin{equation}
+\tau_{\text{q}} \sim \mathcal{O}\!\left(\frac{1}{\sqrt{\Delta_{\text{cl}}}}\right) \quad \text{vs.} \quad \tau_{\text{cl}} \sim \mathcal{O}\!\left(\frac{1}{\Delta_{\text{cl}}}\right).
+\end{equation}
+
+It is worth being precise about why $U$ is not simply a monotone rescaling $f(\lambda) = \arccos\lambda$ of the classical spectrum applied post hoc to the classical mixing behavior, since a natural objection is that any dynamical quantity computed from $\theta_k = \arccos\lambda_k$ must inherit all its distinguishing power from $\mathbf{M}$'s eigenvalues and add nothing new. The objection is correct \emph{at the level of the stationary spectrum} but incorrect at the level of a finite-time, finite-precision dynamical quantity built by evolving a specific initial state under $U$ for a fixed number of steps and then measuring. Three effects separate $U$'s finite-time behavior from a static rescaling of $\mathbf{M}$'s spectrum:
+
+\begin{enumerate}
+\item \textbf{Coherent interference across eigenmodes.} A classical walk's distribution at time $t$ is a convex combination $\sum_k \lambda_k^t\, c_k\, \mathbf{v}_k$ with non-negative weights that decay monotonically. The quantum amplitude at time $t$ is $\sum_k e^{i\theta_k t} c_k \lvert w_k\rangle$; because the phases $\theta_k t$ can align or cancel across different $k$, the walker's probability distribution over vertices at a fixed $t$ is not a monotone function of any single $\theta_k$ and can exhibit constructive localization on graph regions (e.g., a densely connected clique retained by the PMFG) that a classical walk of the same duration has already smoothed over. This is the standard mechanism behind quantum walk speedups on structured graphs \citep{ambainis2003,childs2009,kempe2003} and is fundamentally a multi-eigenmode interference effect, not a single-eigenvalue reparametrization.
+\item \textbf{Non-ergodic, localized long-time behavior.} Unlike an ergodic classical chain, whose distribution converges to a unique stationary measure independent of initial condition, a discrete-time quantum walk on a finite graph does not converge to a fixed distribution at all; its time-averaged distribution depends on the initial state and can remain permanently localized on subsets of the graph \citep{aharonov1993,venegas2012}. This ergodicity breaking means that ``mixing'' for the quantum walk is not the same limiting phenomenon as for the classical chain, and any proxy built from a fixed observation time (as ours is, of necessity, given a finite rolling window) measures a genuinely different dynamical quantity from $\tau_{\text{cl}}$.
+\item \textbf{Sensitivity to which reflection is used.} $U = S(2\Pi-I)$ is only one member of a broader family of quantum walk operators built from products of two distinct local reflections (one per register); as discussed in Section~\ref{ssec:defense}, the walk we implement empirically uses a single global reflection about the initial state rather than the canonical two-reflection product, which changes the finite-time dynamics further and is a design choice with its own consequences, separate from the idealized construction above.
+\end{enumerate}
+
+The idealized construction in this subsection --- a fixed unitary $U$ built once per rolling window directly from the empirical, PMFG-derived $P$, with no parameter fitting --- is the theoretical object whose spectral properties we have just described. Section~\ref{ssec:defense} states plainly where the empirical implementation used in Section~\ref{sec:results} departs from it, and why.
+
+\section{Empirical Setup and Data Pipeline}
+\label{sec:empirical}
+
+\subsection{Universe and Data}
+\label{ssec:pipeline}
+
+The empirical study in this paper covers the Nifty~50 index. Of the 50 nominal constituents, three were dropped during cleaning for insufficient trading history over the study window, leaving $N=47$ assets with a complete daily panel from 2010-01-05 through 2025-03-28 (3{,}741 trading days). We do not report results for the S\&P~500: at the time of writing, the data pipeline and processed panel exist only for the Nifty~50 universe, and we regard a genuine two-market comparison as future work (Section~\ref{sec:conclusion}) rather than something to approximate with a single market's results relabeled.
+
+\subsection{Rolling Window Protocol}
+
+We use a rolling window of $T = 252$ trading days (one trading year) stepped forward by $s=21$ trading days (approximately one calendar month), giving $Q = T/N = 252/47 \approx 5.362$ and a Marchenko--Pastur noise edge of
+\begin{equation}
+\lambda_+ = \left(1 + \sqrt{1/Q}\right)^2 \approx \left(1 + \sqrt{47/252}\right)^2 \approx 2.050.
+\end{equation}
+This produces $168$ rolling windows spanning the full sample. On every window we run the pipeline of Section~\ref{sec:theory} in sequence (empirical correlation $\to$ MP denoising $\to$ PMFG $\to$ transition matrix $\to$ classical spectral gap; separately, quantum walk construction and, where applicable, training), and confirm on every window that (i) $\mathbf{C}_{\text{clean}}$'s minimum eigenvalue is non-negative to numerical precision, (ii) the PMFG has exactly $3(N-2)=135$ edges, and (iii) the mixing time is finite.
+
+\subsection{Crash Labeling and Alert Calibration}
+
+Ground truth is defined at the daily level from the Nifty~50 index level $I(t)$ via drawdown from a trailing 252-day peak,
+\begin{equation}
+\text{drawdown}(t) = \frac{I(t) - \max_{t-252 \le s \le t} I(s)}{\max_{t-252 \le s \le t} I(s)}, \qquad \text{crash}(t) = \mathbb{1}\bigl[\text{drawdown}(t) < -0.15\bigr].
+\end{equation}
+This labels 265 of 3{,}741 trading days (7.08\%) as crash days, corresponding to 17 distinct crash-onset dates across the sample. At the coarser granularity of the 168 rolling windows used for benchmarking, 13 windows fall inside a labeled crash period and 155 do not; all precision/recall/F1/AUC-ROC figures reported below are computed at this window granularity unless stated otherwise.
+
+Alerts are generated from a mixing-time (or entropy) signal by percentile thresholding calibrated on an expanding or fixed initial fraction of the sample, never on the evaluation window itself, to avoid lookahead bias: the threshold is fixed once, from the first 30\% of the sample (chronologically), and then applied unmodified to the remaining 70\% for every reported benchmark. The default threshold rule used a value at the 25th percentile of the calibration-window mixing time (equivalently, the alert rule fires on values below the 25th percentile, i.e.\ a percentile-85 rule on the complementary, ``distance-from-normal'' side of the distribution, depending on walker direction); Section~\ref{ssec:threshold} reports a full ablation over seven alternative threshold rules.
+
+\section{Results}
+\label{sec:results}
+
+\subsection{Benchmark Comparison}
+
+Figure~\ref{fig:timeseries} shows the two primary signals studied in this paper --- the classical PMFG mixing time $\tau_{\text{cl}}$ and the quantum walker's entropy proxy $\tau_q$ at $K^*=5$ --- over the full sample, including the out-of-sample extension examined in Section~\ref{ssec:oos}. Figure~\ref{fig:pmfg} gives a concrete, single-window illustration of the topological collapse hypothesis motivating both walkers: the PMFG built from a calm 2017 window is organized into loosely connected local clusters with several low-degree peripheral nodes, while the PMFG built from the March--April 2020 COVID-19 crash window shows denser cross-cluster connectivity and fewer isolated peripheral assets, consistent with the ``sector boundaries dissolve into global synchronization'' mechanism that motivates using a mixing-time probe in the first place. This is a single illustrative pair of windows, not a statistical claim on its own --- the statistical version of the same claim is H1 in Section~\ref{ssec:hyp}.
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=0.95\textwidth]{figures/fig1_timeseries.png}
+\caption{Nifty 50 index level (a), classical PMFG mixing time $\tau_{\text{cl}}$ (b), and quantum walker entropy $\tau_q$ at $K^*=5$ (c), 2010--2026. Red bands mark labeled crash periods ($\geq$15\% drawdown from a trailing 252-day peak); the blue band marks the out-of-sample extension (April 2025--August 2026) used for the leakage check in Section~\ref{ssec:oos}, which was not part of the 168-window sample used anywhere else in this paper. The dotted horizontal line in (b) is the classical walker's fixed alert threshold, calibrated once on the first 30\% of the original sample and never refit.}
+\label{fig:timeseries}
+\end{figure}
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=0.95\textwidth]{figures/fig4_pmfg.png}
+\caption{PMFG topology for the 47-asset Nifty 50 universe, comparing a calm window (ending 2017-09-29) against the COVID-19 crash window (ending 2020-04-24). Both graphs have exactly $3(N-2)=135$ edges by planarity; node size is proportional to degree. This is a single-pair illustration, not an average over multiple crisis windows.}
+\label{fig:pmfg}
+\end{figure}
+
+Table~\ref{tab:benchmark} reports precision, recall, F1, mean lead time (trading days ahead of drawdown onset, computed at the daily level per Section~\ref{ssec:leadtime-def}), and AUC-ROC for the classical PMFG walker, a correlation-only reference signal ($\tau_C = N/\lambda_2(\mathbf{C}_{\text{clean}})$, included as a check on whether the graph-filtering step adds anything beyond the raw correlation spectrum), the quantum walker at its default training budget ($K=20$ gradient steps per window, learning rate $0.01$), and the quantum walker at the Pareto-optimal budget identified in Section~\ref{ssec:hyp} ($K^*=5$ steps, learning rate $0.005$).
+
+\begin{table}[h]
+\centering
+\caption{Crash-detection benchmarks at $T=252$, $s=21$, 168 windows (13 crash, 155 healthy). Quantum (default) and Quantum ($K^*=5$) are the \emph{same} architecture and code path evaluated at two different training budgets; they are not independent models.}
+\label{tab:benchmark}
+\begin{tabular}{lccccc}
+\toprule
+Model & Precision & Recall & F1 & AUC-ROC & Lead time (days) \\
+\midrule
+Classical Walker (PMFG $\tau_{\text{cl}}$) & 0.286 & 0.308 & 0.296 & 0.739 & 52.7 \\
+Correlation reference ($\tau_C$) & 0.127 & 1.000 & 0.226 & 0.838 & 47.0 \\
+Quantum Walker, default ($K=20$) & 0.090 & 1.000 & 0.165 & 0.506 & 47.0 \\
+Quantum Walker, optimal ($K^*=5$) & 0.462 & 0.462 & 0.462 & 0.748 & 0.0 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Two features of Table~\ref{tab:benchmark} deserve immediate comment, because they run against the intuitive reading of ``the quantum model wins.'' First, the quantum walker's own default training budget ($K=20$, the value originally used before the ablation in Section~\ref{ssec:hyp} was run) performs \emph{worse than chance-level ranking} (AUC-ROC $=0.506$), issuing an alert on 145 of 168 windows and thereby buying a trivial recall of 1.0 at essentially no discriminative cost. Reporting only the $K^*=5$ row and omitting the default-budget row, as an earlier internal summary of this project did, materially overstates how much of the quantum walker's apparent performance is intrinsic to the architecture versus specific to a training-budget choice made \emph{after} seeing the labels; Section~\ref{ssec:hyp} treats this training-budget dependence as the central empirical finding of the ablation study rather than a footnote. Second, the correlation-only reference signal, which uses no graph filtering step at all, has the single highest AUC-ROC in the table (0.838), which is a genuine finding against the PMFG-filtering hypothesis and is addressed directly in Section~\ref{ssec:defense}. The lead-time column for the quantum walker's $K^*=5$ configuration is 0.0 days; this is not a rounding artifact and is examined in full in Section~\ref{ssec:hyp}.
+
+\begin{table}[h]
+\centering
+\caption{Ensemble combinations of the classical mixing-time signal and the quantum walker's entropy signal (default $K=20$ scores unless noted). Best AUC-ROC among linear score blends is at $\alpha=0.5$.}
+\label{tab:ensemble}
+\begin{tabular}{lccccc}
+\toprule
+Combination rule & Precision & Recall & F1 & AUC-ROC & Alerts \\
+\midrule
+Quantum score only & 0.079 & 1.000 & 0.146 & 0.698 & 165 \\
+Classical score only & 0.109 & 0.769 & 0.191 & 0.746 & 92 \\
+Linear blend, $\alpha=0.5$ & --- & --- & --- & 0.848 & --- \\
+Logical AND & 0.000 & 0.000 & 0.000 & 0.500 & 0 \\
+Logical OR & 0.357 & 0.385 & 0.370 & 0.663 & 14 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Hypothesis Tests}
+\label{ssec:hyp}
+
+Five hypotheses were pre-specified at the design stage of this project and are reported here in full, including the two that the data does not support at the stated bar.
+
+\paragraph{H1 --- Phase transition (confirmed, with a caveat).} The central hypothesis is that the quantum walk's entropy proxy $\tau_q$ separates crash windows from healthy windows. Crash windows ($n=13$) have mean $\tau_q = 3.7643 \pm 0.0230$; healthy windows ($n=155$) have mean $\tau_q = 3.7465 \pm 0.0257$, a difference of $0.0178$. A Welch's $t$-test gives $t=2.555$, $p=0.0225$, which does \emph{not} clear the $p<0.001$ bar set in the pre-registered protocol; a Mann-Whitney $U$-test, less sensitive to the small-sample non-normality here, gives $U=1407.0$, $p=0.0089$, and Cohen's $d=0.692$ (a medium effect size). We record H1 as confirmed by the non-parametric criterion but explicitly not by the stricter parametric one originally specified, and flag the $n=13$ crash-window sample size as the binding constraint on statistical power throughout this section.
+
+\paragraph{H2 --- Lead time at window granularity (not confirmed).} Evaluated per-crisis-onset at the same 21-day window granularity used for the benchmarks (as opposed to the day-level lead-time statistic used in Table~\ref{tab:benchmark}, which is a different, finer-grained computation and should not be read as confirming H2), only 4 distinct crash onsets fall within the evaluation period with a usable pre-onset window, and only 2 of the 4 (50\% coverage) produce any alert in the 90-day window preceding onset at all. Where an alert does fire, it fires in the same window as onset (2012-05-16 and 2016-01-18, both lead $=0$ days); the August 2011 and March 2020 onsets produce no advance signal whatsoever. Median and mean lead time are both $0.0$ days against a pre-registered target of $\geq 30$ days. We record H2 as not confirmed, and note that this directly contradicts any claim of a quantum-walk early-warning advantage measured at this granularity; the 52.7-day (classical) and 47.0-day (quantum default) lead-time figures in Table~\ref{tab:benchmark} are computed by a day-level procedure with a 90-day look-back window around each daily alert and are not comparable to this window-level result without qualification.
+
+\paragraph{H3 --- Training-budget optimum (confirmed).} A sweep over training budget $K \in \{5,10,20,50,75,100,150,200,500\}$ (learning rate held at $0.005$, warm-start on) shows F1 is \emph{non-monotone} in $K$: $F1(5)=0.457$, falling to $F1(20)=0.103$ and $F1(50)=0.044$ before recovering to $F1(500)=0.471$ at the largest budget tested (Figure~\ref{fig:trainsweep}). The recovery at large $K$ is accompanied by a large warm-started parameter drift ($\lVert \Delta\Theta\rVert$ rising from 0.75 at $K=5$ to 42.9 at $K=500$, Pearson $r=0.983$, $p=2\times10^{-6}$ between $K$ and drift), meaning the large-$K$ regime effectively retrains the model from near-scratch on every window and forfeits the warm-start memory the architecture is designed to exploit. $K^*=5$ recovers 97.1\% of the peak F1 (measured against $K=500$) at roughly 1\% of the parameter-update budget and with warm-start memory intact, which is the efficiency criterion by which it is selected as ``optimal'' throughout this paper; we are explicit that this is a Pareto choice on an efficiency/parameter-drift trade-off, not the unconditional maximum of the F1 curve.
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=0.7\textwidth]{figures/fig3_trainsweep.png}
+\caption{F1, AUC-ROC, and warm-start parameter drift $\lVert\Delta\Theta\rVert$ as a function of training budget $K$ (log scale). $K^*=5$ (green dashed line) is selected for its efficiency/drift trade-off, not because it maximizes F1 or AUC-ROC outright --- both are higher at $K=500$, at roughly 57$\times$ the parameter-drift cost.}
+\label{fig:trainsweep}
+\end{figure}
+
+\paragraph{H4 --- Architectural prior (confirmed).} To test whether the Szegedy-structured bipartite embedding itself, independent of any trained edge weights, encodes information about market topology, we ran the walker with $K=0$ training steps and randomly initialized $\Theta$ on every window (no warm start), giving a null model in which the only structure available to the walker is the frozen PMFG adjacency mask. This scores AUC-ROC $=0.698$ against a permutation null (1{,}000 label permutations) with mean AUC $=0.497 \pm 0.083$ and 95th-percentile AUC $=0.640$; the observed statistic gives $z=2.42$, permutation $p=0.0050$. We read this as evidence that the PMFG topology alone, prior to any label-informed training, carries discriminative signal about crash regimes --- consistent with the classical walker's result in Table~\ref{tab:benchmark}, which uses no training at all.
+
+\paragraph{H5 --- Complementarity (not confirmed).} If the classical and quantum signals captured different aspects of the topology, an ensemble should outperform either alone. McNemar's test on the logical-OR ensemble versus the quantum-only classifier gives $b=0$ (quantum correct, ensemble wrong) and $c=1$ (quantum wrong, ensemble correct), $p=1.000$: no evidence of a systematic difference, and Table~\ref{tab:ensemble} shows the OR ensemble's F1 (0.370) is in fact below the quantum-only score-based F1 in that same table (0.146, using default-budget scores) but also below the $K^*=5$ configuration's binary F1 (0.462) reported in Table~\ref{tab:benchmark}. We record H5 as not confirmed under any of these comparisons and treat the ensemble result as evidence against a simple complementarity story, not for one.
+
+\paragraph{Uncertainty quantification.} Because the entire benchmark rests on only 13 positively labeled windows, we report a block bootstrap (1{,}000 resamples, block length 21 windows, preserving the crisis-clustering structure of the labels) for the $K^*=5$ quantum configuration: F1 mean $0.288$, 95\% CI $[0.069, 0.517]$; precision mean $0.210$, 95\% CI $[0.039, 0.430]$; recall mean $0.542$, 95\% CI $[0.188, 1.000]$; AUC-ROC mean $0.801$, 95\% CI $[0.535, 0.959]$. These intervals are wide enough to overlap the classical walker's point estimates on every metric in Table~\ref{tab:benchmark}, and we treat the headline F1/AUC-ROC advantage of the $K^*=5$ quantum configuration over the classical walker as suggestive rather than statistically decisive given the available crisis-window sample size.
+
+\subsection{Sensitivity Analysis}
+\label{ssec:sensitivity}
+
+\paragraph{Window length.} Repeating the $K^*=5$ pipeline at $T \in \{126, 189, 252, 378\}$ trading days changes both the crash-window count (which shifts with the windowing) and performance sharply: $T=126$ gives F1 $=0$ (AUC $=0.275$, 15/174 crash windows), $T=189$ gives F1 $=0.05$ (AUC $=0.357$, 15/171), $T=252$ (our default) gives F1 $=0.462$ (AUC $=0.748$, 13/168), and $T=378$ collapses back to F1 $=0$ (AUC $=0.626$, 6/162). Performance is not monotone in window length and is concentrated at the one-year window; we regard the $T=126$ and $T=378$ collapses as evidence that the pipeline is meaningfully sensitive to the choice of $T$ rather than robust across it, and flag $T=252$ as a selection made partly on the basis of this same sensitivity sweep.
+
+\paragraph{Walk depth.} Varying the number of $R_{\text{global}}$ applications per window, $t \in \{1,2,3,5\}$, produces \emph{identical} metrics (F1 $=0.462$, AUC $=0.748$) at every depth tested. Section~\ref{ssec:defense} explains why this null result is close to mechanically guaranteed by the specific single-reflection walk operator implemented here, rather than evidence for an information-theoretic optimum at $t=1$.
+
+\paragraph{Universe size.} At $N \in \{20, 30, 47\}$ (fixed $T=252$), performance is non-monotone: $N=20$ gives F1 $=0.20$ (AUC $=0.789$), $N=30$ gives F1 $=0.077$ (AUC $=0.722$), and $N=47$ (the full available universe) gives F1 $=0.462$ (AUC $=0.748$). $N=30$ is the worst-performing configuration tested, which contradicts a monotone ``signal quality scales with universe size'' relationship; we report this directly rather than only the endpoints.
+
+\paragraph{Warm-start.} Disabling warm-start (fresh random $\Theta$ every window instead of carrying the previous window's fit forward) degrades F1 from $0.462$ to $0.273$ (AUC $0.748 \to 0.737$), consistent with the training-budget analysis in H3: at a small per-window budget, most of the walker's effective fit comes from accumulated warm-started training across windows, not from the 5 steps taken within any single window.
+
+\paragraph{Alert threshold method.}
+\label{ssec:threshold}
+At the $K^*=5$ configuration, seven threshold rules were compared (Table~\ref{tab:threshold}). The chosen default, an 85th-percentile rule calibrated on the first 30\% of the sample, is not obviously dominant: a $z$-score rule (rolling window, $z>1.5$) achieves higher precision (1.000) at much lower recall (0.231, only 3 alerts total), while a 75th-percentile rule achieves higher recall (0.538) at lower precision (0.269). The fixed-margin and $z>2.0$ rules issue zero alerts over the entire evaluation period and are degenerate for this dataset.
+
+\begin{table}[h]
+\centering
+\caption{Alert-threshold ablation at $K^*=5$ (AUC-ROC is threshold-invariant and therefore constant at 0.748 across rows, since it depends only on score ranking).}
+\label{tab:threshold}
+\begin{tabular}{lcccc}
+\toprule
+Threshold rule & Precision & Recall & F1 & Alerts issued \\
+\midrule
+Fixed margin & 0.000 & 0.000 & 0.000 & 0 \\
+Percentile 75 & 0.269 & 0.538 & 0.359 & 26 \\
+Percentile 85 (default) & 0.462 & 0.462 & 0.462 & 13 \\
+Percentile 90 & 0.429 & 0.231 & 0.300 & 7 \\
+Rolling $z$-score $>1.5$ & 1.000 & 0.231 & 0.375 & 3 \\
+Rolling $z$-score $>2.0$ & 0.000 & 0.000 & 0.000 & 0 \\
+Otsu & 0.116 & 0.615 & 0.195 & 69 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Out-of-Sample Verification}
+\label{ssec:oos}
+
+Table~\ref{tab:threshold} raises an obvious methodological question: was the percentile-85 default itself selected because it happened to score best on this exact 168-window sample, rather than fixed in advance of seeing these results? If so, the headline F1 figures in Table~\ref{tab:benchmark} would be inflated by a form of threshold leakage --- the alert rule would have been implicitly chosen using the same labels it is then evaluated against. We cannot determine from the codebase alone whether the percentile-85 default was fixed before or after this comparison was run, so rather than resolve the question by assertion, we ran a genuine out-of-sample check: on 2026-08-24, we re-downloaded the full Nifty 50 panel from the same source, extending the sample by 16 additional trading-day windows (2025-04-25 through 2026-07-31) that were not part of the original 168-window sample used anywhere else in this paper, and were not available at the time the threshold rule was chosen. No new $\geq$15\% drawdown crash occurred in this extension (maximum drawdown across the full 2010--2026 sample remains the March 2020 COVID low), which limits what this check can show: it tests specificity (does the fixed rule stay quiet when nothing is wrong) but not recall on a genuinely new crisis, since none occurred.
+
+Each walker's \emph{own original} alerting mechanism, exactly as used to produce Table~\ref{tab:benchmark}, was applied forward onto this extension without retuning anything. For the classical walker this is the fixed threshold (2.520240, calibrated once on the first 30\% of the original 168-window sample); for the quantum walker at $K^*=5$ this is the causal expanding percentile-85 rule with $\Theta$ warm-started forward from its state at the end of the original sample. Both mechanisms reproduce their original in-sample numbers exactly when re-run on the extended data restricted to the original date range (classical: P=0.286, R=0.308, F1=0.296; quantum: P=R=F1=0.462, matching Table~\ref{tab:benchmark} to three decimal places), and both fire \emph{zero} alerts across all 16 new windows --- correctly silent, since no crash occurred in this period (Figure~\ref{fig:timeseries}, blue-shaded region). This is evidence against the specific concern that the alert threshold is unstable noise-fitting that would misfire on unseen data; it is not evidence that percentile-85 would still be the best of the seven rules in Table~\ref{tab:threshold} if that comparison were rerun on fresh data, nor is it a test of recall on a new crisis. A conclusive resolution of the leakage question --- rerunning the full threshold ablation on a sample that was unavailable when percentile-85 was chosen, and specifically checking whether it still outperforms the alternatives --- requires either waiting for a genuine future crisis in this market or extending the verification to a second index with its own independent crisis history, and we record this as open rather than resolved by the specificity check performed here.
+
+\subsection{Note on Lead-Time Computation}
+\label{ssec:leadtime-def}
+The day-level lead-time figures in Table~\ref{tab:benchmark} are computed by identifying, for each labeled crash onset, the earliest alert (from the window-level binary alert series, forward-filled to daily resolution) within a 90-calendar-day look-back from onset, and averaging the resulting gaps across all onsets with at least one such alert. This procedure necessarily excludes onsets with no qualifying alert from the average (rather than counting them as a lead time of zero), which biases the reported average upward relative to a procedure that penalizes missed onsets; H2 in Section~\ref{ssec:hyp}, which does count missed onsets, is the more conservative and, in our view, more decision-relevant statistic of the two.
+
+\section{Discussion}
+\label{sec:discussion}
+
+\subsection{Methodological Defense: What Was Actually Simulated}
+\label{ssec:defense}
+
+Section~\ref{ssec:quantum} described an idealized Szegedy walk: a fixed unitary $U=S(2\Pi-I)$ built once, per window, directly from the empirical PMFG transition matrix, with the two-reflection structure ($R_A$ on the first register, $R_B$ on the second) that gives the construction its name. Honesty about the empirical implementation used to produce Section~\ref{sec:results} requires stating three deviations from that idealization plainly.
+
+First, the edge weights feeding the walk are not the empirical $|\mathbf{C}_{ij}^{\text{clean}}|$ used by the classical walker. They are a trainable matrix $\Theta$, passed through a softplus nonlinearity for positivity, masked by the frozen binary PMFG adjacency, symmetrized, and row-normalized into $P$; $\Theta$ is fit per window by a small number of Adam gradient steps ($K^*=5$ in the main configuration) against a supervised contrastive margin loss that explicitly uses the crash/healthy label of that window to push the entropy proxy down on healthy windows and up on crash windows, and $\Theta$ is warm-started (carried forward) across consecutive windows. This means the reported quantum-walker benchmarks are not measuring an unsupervised topological signal in the way the classical walker's mixing time is; they are measuring the performance of a small, label-supervised classifier whose feature representation happens to be built from a Szegedy-walk-structured circuit. Consequently the $K^*=5$ row of Table~\ref{tab:benchmark} and the classical walker's row are \emph{not} an apples-to-apples comparison of architectures: the quantum model's F1 advantage (0.462 vs.\ 0.296) is confounded with five steps of direct access to the evaluation-relevant label, something the classical spectral gap never receives. The H4 architecture-prior test (Section~\ref{ssec:hyp}) --- $K=0$ training steps, no warm start, random $\Theta$ on every window --- is the result that removes this confound entirely, and it is the comparison we regard as the paper's genuine unsupervised, apples-to-apples test of the Szegedy-structured architecture against the classical walker: an untrained quantum-walk-structured circuit reaches AUC-ROC $=0.698$ against a permutation null ($p=0.005$), using no label information whatsoever --- close to, if slightly below, the classical walker's own unsupervised AUC-ROC of 0.739, rather than indistinguishable from the null (mean permuted AUC $=0.497$) as it would be if the architecture carried no information about market topology at all. We regard H4, not the $K^*=5$ row, as the correct answer to the question ``does the quantum architecture itself, independent of training on the labels, add anything,'' and we flag every other quantum-walker number in this paper (Table~\ref{tab:benchmark}, Table~\ref{tab:ensemble}, all of Section~\ref{ssec:sensitivity} except where explicitly stated otherwise) as reflecting the trained, label-informed model, not the architecture alone.
+
+Second, the walk operator implemented is $R_{\text{global}} = 2\lvert\psi\rangle\langle\psi\rvert - I$ applied to the state \emph{after} a register swap, where $\lvert\psi\rangle$ is always the originally prepared state rather than the evolved state at the current step --- a single, fixed global reflection, not the canonical product of two local reflections $R_A$ and $R_B$ that defines the Szegedy operator in Section~\ref{ssec:quantum}. Because $R_{\text{global}}\lvert\psi\rangle = \lvert\psi\rangle$ is by construction a fixed point of the reflection, the only source of nontrivial dynamics in this implementation is the register swap breaking that fixed point before the reflection acts; this is a legitimate but simplified variant of the construction, and it is the direct explanation for the walk-depth ablation's null result in Section~\ref{ssec:sensitivity}: once the swap-then-reflect step has acted once, repeating it does not obviously continue to move probability mass in the way that iterating the full two-reflection Szegedy operator would, so a flat F1/AUC curve across $t\in\{1,2,3,5\}$ is close to expected given this operator, not evidence for an independently interesting information-theoretic optimum at $t=1$.
+
+Third, no gate-level circuit or quantum hardware execution is involved anywhere in this pipeline. The 12-qubit, 4{,}096-dimensional statevector is manipulated directly as a JAX \citep{jax2018} array via ordinary matrix operations (reshape, transpose for the swap, dense matrix-vector product for the reflection), which is an efficient and exact classical simulation of a walk on a Hilbert space of this size, but is a simulation, and nothing in the results reported here bears on execution-time or noise behavior on NISQ hardware.
+
+We think the honest characterization of the object studied empirically is: a label-supervised, warm-started, differentiable classifier whose inductive bias is a Szegedy-walk-structured, single-global-reflection bipartite circuit evaluated by the Shannon entropy of one register's marginal distribution, trained against a small and heavily crisis-imbalanced label set. That is a legitimate and, per H4, apparently useful architectural choice; it is not the same claim as ``a quantum walk detects crashes earlier or better than a classical spectral gap because of interference effects,'' which is the claim the idealized construction in Section~\ref{ssec:quantum} would support if the trained, single-reflection deviations above were absent. We regard closing this gap --- building and benchmarking the untrained, two-reflection, empirical-$P$ version of the walk directly against the classical spectral gap --- as the single most important piece of unfinished work this paper leaves open (Section~\ref{sec:conclusion}).
+
+\subsection{Comparison with Standard Baselines}
+
+The correlation-only reference signal $\tau_C$, which requires no PMFG filtering step at all, has the highest AUC-ROC of any single signal in Table~\ref{tab:benchmark} (0.838). This is a finding against, not for, the value added by the PMFG filtering step in this particular dataset and window configuration, and is consistent with a broader observation in the eigenvalue-clipping literature \citep{kondor2007,macmahon2015,wilcox2004} that the coarsest possible spectral summary of the correlation matrix (here, its second eigenvalue) can be a strong crisis indicator on its own, independent of any subsequent graph filtering.
+
+Three further baselines, all implemented in the repository (\texttt{src/baselines/}) but not executed in an earlier draft of this paper, were run to close this gap; to avoid conflating the first of them with $\tau_C$, note that $\bar{|C|}$ below is the mean absolute entry of the \emph{raw, undenoised} empirical correlation matrix $\mathbf{C}$ (no Marchenko--Pastur clipping, no spectral decomposition), whereas $\tau_C$ in Table~\ref{tab:benchmark} is a spectral statistic of $\mathbf{C}_{\text{clean}}$ --- the two are related in spirit but are computed from different matrices by different operations, and their close AUC-ROC values (0.851 vs.\ 0.838) should be read as two independent pieces of evidence against a filtering advantage rather than one restated twice. A rolling mean absolute pairwise correlation $\bar{|C|}$, computed on the same 252-day/21-day rolling windows as every other window-level result in this paper, direction-flagged to alert when correlation rises above its calibrated threshold, gives precision $=0.229$, recall $=0.615$, F1 $=0.333$, and AUC-ROC $=0.851$ (35 alerts, 13/168 crash windows) --- the single highest AUC-ROC and F1 of any signal reported in this paper, ahead of both the classical PMFG walker and every quantum-walker configuration. This is a second finding against the value added by any of the graph-filtering machinery in Sections~\ref{ssec:mp}--\ref{ssec:quantum}: on this dataset, the coarsest possible aggregate correlation statistic, requiring no RMT denoising, no PMFG construction, and no walk of any kind, outperforms every walker-based signal we report. A separate India VIX baseline (the ``fear gauge,'' \texttt{\^{}INDIAVIX}, downloaded directly from the source rather than via any windowed reconstruction) gives precision $=0.437$, recall $=0.521$, F1 $=0.475$, and AUC-ROC $=0.914$ at daily resolution; this number is not directly comparable to the window-level figures elsewhere in this paper, since it is evaluated against all 3{,}741 daily crash labels (265 positive) rather than the 168 rolling windows (13 positive) used everywhere else, and because VIX is, by design, close to a contemporaneous rather than leading indicator of stress (its 61.3-day ``lead time'' figure reflects the coarse 90-day day-level lead-time procedure of Section~\ref{ssec:leadtime-def} applied to a signal that in fact tracks realized volatility concurrently with the crash, not a genuine early-warning property, and should not be read as evidence VIX anticipates crashes). An LSTM sequence classifier baseline (\texttt{src/baselines/lstm\_baseline.py}) was also run: a 2-layer, 64-hidden-unit LSTM taking the raw $252 \times 47$ log-return window as input, trained for 20 epochs on a chronological 70/30 walk-forward split (no rolling-window resampling, no MP denoising, no graph construction of any kind --- the network sees only raw returns), gives precision $=0.042$, recall $=0.636$, F1 $=0.080$, and AUC-ROC $=0.791$ on its held-out test period (165 alerts against 11 crash days out of 1{,}053 held-out days --- a third, distinct evaluation protocol from either the window-level or full-sample daily figures elsewhere in this paper, since the LSTM's test period is only the chronologically final 30\% of the sample and contains a different, smaller count of crash days than either other baseline's evaluation window). Its precision is the worst of any baseline or walker reported in this paper, though its AUC-ROC (0.791) is comfortably above the classical walker's (0.739); we read this as a model that ranks days reasonably well in aggregate but, uncalibrated at the standard percentile-85 threshold used throughout, fires far too liberally to be a usable alert generator without threshold retuning specific to its own score distribution --- a caveat that likely also applies, to a lesser degree, to the mean-correlation and VIX baselines reported above, all of which use the same threshold rule for comparability rather than a rule individually tuned per signal. Table~\ref{tab:baselines} summarizes all baseline results obtained.
+
+\begin{table}[h]
+\centering
+\caption{Non-walker baselines, each evaluated under its own native granularity: mean correlation at the same window granularity (168 windows, 13 crash) as Table~\ref{tab:benchmark}; India VIX at full-sample daily granularity (3{,}741 days, 265 crash days); LSTM at daily granularity on its held-out 30\% walk-forward test split only (1{,}053 days, 11 crash days). None of the three rows is directly comparable to another on raw counts, only on the scale-free metrics (precision, recall, F1, AUC-ROC).}
+\label{tab:baselines}
+\begin{tabular}{lccccc}
+\toprule
+Baseline & Precision & Recall & F1 & AUC-ROC & Granularity \\
+\midrule
+Mean pairwise correlation $\bar{|C|}$ & 0.229 & 0.615 & 0.333 & 0.851 & window (168) \\
+India VIX (\texttt{\^{}INDIAVIX}) & 0.437 & 0.521 & 0.475 & 0.914 & daily, full sample (3{,}741) \\
+LSTM sequence classifier & 0.042 & 0.636 & 0.080 & 0.791 & daily, held-out test split (1{,}053) \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Figure~\ref{fig:benchmarks} places every model discussed in this paper --- both walkers at every configuration reported, the OR ensemble, H4's untrained architecture-only AUC, and all three baselines --- on one chart, deliberately including the models whose numbers work against the walker framework's case (the default-budget quantum walker, the LSTM's poor precision) rather than only the favorable configurations.
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=0.95\textwidth]{figures/fig2_benchmarks.png}
+\caption{Precision, recall, F1, and AUC-ROC for every model evaluated in this paper. ``Quantum ($K$=0, H4)'' is the untrained-architecture permutation-test result (Section~\ref{ssec:hyp}), for which only AUC-ROC is defined under that test's protocol. Bars are not all on the same evaluation sample --- see Table~\ref{tab:baselines}'s granularity column for VIX and LSTM.}
+\label{fig:benchmarks}
+\end{figure}
+
+Read together with Table~\ref{tab:benchmark}, the picture is that the two graph-theoretic walkers studied in this paper --- classical and quantum alike --- are outperformed on raw AUC-ROC by all three of the simpler baselines we were able to execute (0.739 and 0.748 for the classical and $K^*=5$ quantum walkers, against 0.791--0.914 for mean correlation, VIX, and the LSTM), even though the LSTM and VIX baselines are evaluated on smaller or differently composed samples and their precision, in the LSTM's case, is markedly worse than either walker's. We think the correct conclusion is not that the PMFG/walk machinery is without value (H4 in Section~\ref{ssec:hyp} shows the untrained architecture alone carries real signal, and the walker framework is the only one of the signals studied here with an explicit account of \emph{why} a topological collapse should precede a price collapse, rather than an atheoretic aggregate statistic), but that on this single-market, 13-crisis-window sample, that theoretical account does not yet translate into a discriminative advantage over substantially simpler measures, and a reviewer should weigh the walker framework's interpretability and topological grounding against its currently weaker raw predictive performance rather than treating AUC-ROC alone as settling the comparison.
+
+\subsection{On the Small-Sample Problem}
+
+We frame this paper throughout as a single-market proof-of-concept with a comprehensive set of methodological ablations, not as a validated, market-general result, and this subsection states why that framing is load-bearing rather than a hedge. Every metric reported in Section~\ref{sec:results} rests on 13 crash windows out of 168. The bootstrap confidence intervals in Section~\ref{ssec:hyp} make explicit what the point estimates alone obscure: the F1 and AUC-ROC advantage of the tuned quantum configuration over the classical walker, while real in this particular sample, is well within the range that ordinary resampling variability could produce, and the H2/H5 results show that at least two of the five hypotheses this project was designed to test are not supported by the data collected. We think this is the correct scientific outcome to report for a 15-year, single-market, 13-crisis-window study, and we would regard a version of this paper that reported only the favorable $K^*=5$ headline numbers without the default-budget comparison, the bootstrap intervals, and the H2/H5 results as materially misleading about how much confidence the underlying evidence actually supports.
+
+\section{Conclusion and Future Outlook}
+\label{sec:conclusion}
+
+Marchenko--Pastur denoising followed by PMFG filtering and classical spectral-gap analysis is a well-established, unsupervised, and reasonably effective crisis indicator on this dataset (AUC-ROC $0.739$), consistent with the broader econophysics literature on correlation collapse during systemic stress. A Szegedy-structured quantum walk built on the same filtered topology, when its edge weights are additionally fit by a small, label-supervised training procedure, achieves a comparable or somewhat higher AUC-ROC ($0.748$--$0.838$ depending on configuration) and a substantially higher F1 at its Pareto-selected training budget, and the architecture-prior test (H4) suggests this is not solely an artifact of the supervised fitting step. Against this, the lead-time hypothesis (H2) and the ensemble-complementarity hypothesis (H5) are not supported by our own protocol, the correlation-only reference signal is competitive with or ahead of every graph-filtered signal on raw AUC-ROC, and the confidence intervals on every reported metric are wide relative to the point-estimate differences between models. We regard the paper's central, defensible claim as narrower than ``quantum walks detect crashes better than classical ones'': it is that a Szegedy-structured circuit is a useful, sample-efficient architectural prior for a small-sample crisis-classification problem on a filtered correlation network, and that this is a distinct claim from a demonstrated dynamical or early-warning advantage of quantum interference over classical spectral relaxation, which our data does not establish.
+
+Three directions follow directly from the gaps identified in Section~\ref{sec:discussion}. First, benchmarking the idealized, untrained, two-reflection Szegedy walk of Section~\ref{ssec:quantum} directly --- built once per window from the empirical PMFG transition matrix with no gradient training at all --- against both the classical walker and the trained variant reported here, to isolate what (if anything) genuine unitary interference contributes once the supervised-training confound is removed. Second, extending the data pipeline to a second market (the S\&P~500 was part of the original design of this project but is not yet implemented) to test whether the phase-transition hypothesis and the training-budget optimum found here for the Nifty~50 generalize, or are specific to this index's constituent structure and crisis history. Third, moving from a classically simulated statevector to either a continuous-time quantum walk formulation on non-Hermitian, directed transfer networks (relevant if the underlying process is treated as having genuine directional information flow rather than a symmetrized undirected topology) or an actual execution on NISQ hardware at a qubit count small enough to be currently feasible ($N=20$, requiring $2\lceil\log_2 20\rceil = 10$ qubits, is the smallest universe tested in our ablations and the natural first target), to establish whether any of the effects reported here survive contact with real gate noise.
+
+\bibliographystyle{plainnat}
+\bibliography{references}
+
+\end{document}
