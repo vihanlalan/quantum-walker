@@ -1,149 +1,107 @@
-# Quantum Walker — End-to-End Differentiable QML for Market Crash Detection
+# Quantum Walker: benchmarking a Szegedy quantum walk for market-crash detection
 
-> **Thesis:** Systemic market crashes are not exogenous price shocks — they are **endogenous topological phase transitions**. This framework detects the structural preconditions of a crash by measuring the collapse of a financial graph's mixing time using a parameterized Szegedy quantum walk.
+Stocks move together in a crash, so the shape of a stock correlation network should change too. This project tests whether a **Szegedy quantum walk** on such a network detects crashes better than simpler tools: the average correlation, matched classical random walks, and direct measures of network shape.
 
-**Status:** Programmatic codebase and experiment execution complete. Generating final statistics and figures for paper publication.
+**Short answer: no.** We found no advantage for the quantum walk on this task, in either the Indian or the US market. This is a benchmark of an existing algorithm, simulated exactly on a classical computer. It makes no claim about quantum hardware or speed-up.
 
----
+The paper describing this benchmark is in preparation and is not included in this repository.
 
-## Results at a Glance
+## Results
 
-Our empirical evaluation on the Nifty 50 universe (2010–2025) across 7 historical crisis events yields the following key metrics for crash-regime discrimination:
+AUC for telling crash windows from normal ones, with the crash direction fixed in advance. 0.5 is chance; below 0.5 means the signal points the wrong way.
 
-| Model | Precision | Recall | F1 Score | AUC-ROC | Cohen's d |
-|---|---|---|---|---|---|
-| Classical Walker (PMFG mixing time) | 0.108 | 0.769 | 0.190 | 0.745 | — |
-| **Quantum Szegedy Walker (K*=5)** | 0.461 | 0.461 | 0.461 | 0.747 | **0.69** (p=0.009) |
-| Ensemble (Logical OR) | 0.357 | 0.384 | 0.370 | — | — |
+| Signal | Nifty 50 | S&P 500 |
+|---|---|---|
+| Mean correlation (reference) | 0.778 | 0.619 |
+| Classical mixing time | 0.795 | 0.347 |
+| Classical walk entropy | 0.800 | 0.371 |
+| Szegedy walk entropy | 0.159 | 0.610 |
+| One-reflection walk, correlation weights | 0.355 | 0.354 |
 
-> **Key Finding:** The optimal Quantum Walker achieves an F1 of 0.461 using a highly efficient training budget (K=5 steps) and maintaining warm-start memory across rolling windows. The architecture encodes strong inductive biases for market topology, significantly outperforming a randomized null distribution (p=0.005, permutation test).
+- **Nothing adds to mean correlation.** In the pooled test, none of the four walk signals improves on it after correction for multiple testing. The Szegedy walk changes the AUC by −0.064 (p = 0.97).
+- **Classical signals do not replicate.** Mixing time and classical entropy look good on the Nifty and fail on the S&P 500.
+- **Same start, same ranking.** When both walks start from the uniform distribution, Szegedy and classical entropies rank windows almost identically (rank correlation at least 0.97 in all seven configurations).
 
----
+Limits: the Nifty sample has only 11 crash windows from four crash onsets, both stock lists contain current index members (survivorship bias), and the test would often miss an effect of moderate size.
 
-## Architecture Overview
+## How it works
 
-```text
-┌─────────────────────────────────────────────────────────────────┐
-│                    QUANTUM WALKER PIPELINE                       │
-│                                                                  │
-│  Phase 1 (Classical)          Phase 2 (Quantum)                  │
-│  ─────────────────            ────────────────                   │
-│  yfinance OHLCV data    →     Binary PMFG Mask (frozen)          │
-│  Marchenko-Pastur denoise →   Trainable Θ (continuous weights)   │
-│  PMFG Graph (planar)    →     Szegedy Walk |Ψ⟩ in 4096-d space  │
-│  Spectral τ_classical   →     Quantum τ_q (Shannon entropy)      │
-│                               ↓                                  │
-│                          Contrastive Margin Loss                 │
-│                          JAX autograd ∂L/∂Θ                      │
-│                          Adam optimizer (warm-start)             │
-└─────────────────────────────────────────────────────────────────┘
-```
+1. Take daily returns of 46 stocks per market in 252-day windows, moved forward 21 days at a time.
+2. Denoise each correlation matrix (Marchenko–Pastur) and keep the 132 strongest links that fit in a planar graph (PMFG).
+3. Run classical and quantum walks on the graph and reduce each to one number per window.
+4. Test whether that number adds to mean correlation. Significance comes from 2,000 time rotations, which preserve autocorrelation, with Holm correction.
 
-### The Topological Phase Transition Hypothesis
+The rules were written down before the corrected results were computed. See [PROTOCOL.md](experiments/benchmark/PROTOCOL.md), which also lists every later amendment.
 
-- **Healthy market:** Assets cluster into distinct sectors (Tech, Finance, Healthcare). The PMFG is heterogeneous. The quantum walker gets *trapped* in sectors → **low entropy τ_q**.
-- **Crisis state:** Sector boundaries dissolve into global synchronization. The PMFG becomes homogeneous. The walker *spreads freely* → **high entropy τ_q**.
-
-By training Θ to push τ_q *low for healthy* and *high for crash* windows, the model learns the edge-weight signatures of systemic risk buildup.
-
----
-
-## Project Structure
+## Repository layout
 
 ```text
-quantum-walker/
-├── data/
-│   ├── raw/                        # (gitignored) raw yfinance downloads
-│   └── processed/                  # Phase 1 outputs (committed)
-│       ├── clean_log_returns.csv   # 3762 days × 47 Nifty 50 assets
-│       ├── clean_crash_labels.csv  # Binary crash labels (7.1% positive rate)
-│       ├── clean_nifty_index.csv   # ^NSEI index prices
-│       ├── clean_metadata.csv      # Rolling MP parameters
-│       └── clean_ticker_audit.csv  # Ticker inclusion/exclusion log
-│
-├── src/
-│   ├── data_processing/            # Data ingestion and cleaning
-│   ├── classical/                  # RMT filter, PMFG graphs, classical tau
-│   ├── quantum/                    # JAX-based Szegedy walker and engine
-│   ├── visualization/              # Plotting for paper figures
-│   └── stats/                      # Statistical hypothesis testing
-│
-├── experiments/                    # Execution scripts
-│   ├── 01_to_05_core_ablations.py  # Core QML experiments
-│   ├── 06_to_09_scale_ablations.py # Walk depth, window size, etc.
-│   └── 10_generate_figures.py      # Produces all paper outputs
-│
-├── outputs/
-│   ├── classical/                  # Phase 1 baseline results
-│   ├── optimal/                    # Final optimal QML runs
-│   ├── experiments/                # Ablation output directories
-│   ├── figures/                    # Generated paper plots (PNGs)
-│   └── stats/                      # Statistical test reports (txt/csv)
-│
-├── configs/                        # YAML experiment configurations
-└── README.md
+experiments/benchmark/   Code for the paper (start here)
+experiments/legacy/      Earlier trained-walk experiments, superseded
+src/                     Shared library: denoising, PMFG, metrics, JAX walk engine
+outputs/benchmark/       Signals, tests and reports used in the paper
+outputs/ (other)         Results of the earlier experiments, superseded
+data/processed*/         Data for the earlier experiments
+verification/            Out-of-sample checks of the earlier experiments
+configs/                 Settings for the earlier experiments
 ```
 
----
+## Reproducing the results
 
-## Quick Start
-
-### 1. Install dependencies
+Python 3.10 or newer; last run on Python 3.13 under Linux (WSL).
 
 ```bash
+python -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
 ```
 
-> **Windows users:** Ensure Python ≥ 3.10 and that `jaxlib` installs correctly. Use `pip install jax[cpu]` if issues arise.
-
-### 2. Run the Full Pipeline
-
-The project provides modular runners for all phases:
+The computed signals are included, so the primary tests run without downloading anything:
 
 ```bash
-# 1. Classical PMFG baseline pipeline
-python -m src.data_processing.data_pipeline
-python -m src.classical.main
-
-# 2. Optimal Quantum Walker training
-python -m src.quantum.main
-
-# 3. Ablation Experiments (e.g., training budget)
-python experiments/01_ablation_train_steps.py
-
-# 4. Generate Paper Figures & Statistics
-python experiments/10_generate_figures.py
+python experiments/benchmark/validate.py      # walks vs. theory and the JAX engine
+python experiments/benchmark/stats.py         # primary tests
+python experiments/benchmark/walk_match.py    # Szegedy vs. classical ranking
 ```
 
-All figures and hypothesis tests will be placed in `outputs/figures/` and `outputs/stats/`.
+Raw prices are not included. The remaining steps need them, and `download.py` fetches them from Yahoo Finance. Yahoo revises its adjusted prices, so recomputed numbers may differ slightly.
 
----
+```bash
+python experiments/benchmark/download.py
+python experiments/benchmark/signals.py nifty        # slow; WORKERS=8 uses 8 processes
+python experiments/benchmark/signals.py sp500
 
-## Technical Highlights
+# Variants: window length T, grid OFFSET, DENOISE = mp | adj | none
+for m in nifty sp500; do
+  for v in "252 7 mp" "252 14 mp" "126 0 mp" "504 0 mp" "252 0 adj" "252 0 none"; do
+    set -- $v
+    SEEDS=0 T=$1 OFFSET=$2 DENOISE=$3 python experiments/benchmark/signals.py $m
+  done
+done
 
-1. **Differentiable Bridge:** Phase 1 hands off the *binary adjacency mask* of the PMFG. Phase 2 applies *continuous trainable weights* Θ on this mask. This allows JAX autograd to flow without breaking on discrete graph-theoretic planarity checks.
-2. **Qubit Mapping:** 47 assets are mapped to a bipartite Hilbert space of 4096 states (two 6-qubit registers), natively scaling as $O(\log N)$.
-3. **Pareto Optimization (K*=5):** Ablation shows that maximum F1 efficiency and warm-start topological memory stability are achieved with only 5 training steps per window. Overtraining destroys cross-window memory.
-4. **Pure JAX Implementation:** Built natively in JAX for CPU acceleration, avoiding the immense gate overhead of PQC circuit simulators for state preparation.
-
----
-
-## Requirements
-
-See [requirements.txt](requirements.txt). Core dependencies:
-
-```text
-numpy, pandas, scipy, networkx    # Classical pipeline
-yfinance, scikit-learn            # Data & metrics
-matplotlib                        # Visualization
-jax, jaxlib, optax                # Quantum autograd engine
+python experiments/benchmark/robustness.py
+python experiments/benchmark/test_size.py
+python experiments/benchmark/figures.py
 ```
 
----
+These commands overwrite the files in `outputs/benchmark/`. Figures are written to `paper/figures/`, which git ignores.
 
-## Citation & Theory
+## Earlier results are superseded
 
-This framework builds upon and fuses:
-- Szegedy (2004) — *Quantum speed-up of Markov chain based algorithms*
-- Marchenko & Pastur (1967) — *Distribution of eigenvalues for some sets of random matrices*
-- Mantegna (1999) — *Hierarchical structure in financial markets* (PMFG)
+Earlier versions of this repository reported that a trained quantum walker detected crashes well (F1 0.461, AUC 0.747). **Do not cite those numbers.** They did not hold up when we re-tested them:
+
+- The trained model used one reflection, not the two of a Szegedy walk, and one step of it reduces to a classical formula.
+- The classical mixing time contained a normalisation bug, now fixed in `src/classical/baseline_metrics.py`. Files in `outputs/classical/` predate the fix.
+- The walk-depth setting was not passed to the model, so the saved depth ablation did not vary depth.
+- The significance tests ignored the overlap between neighbouring windows.
+
+The old code and outputs are kept for the record in `experiments/legacy/` and `outputs/`.
+
+## Authors
+
+Vihan Gunjan Lalan, Hriday Manoj Patel and Narendra Shekokar, Dwarkadas J. Sanghvi College of Engineering, Mumbai.
+
+## Key references
+
+- M. Szegedy, "Quantum speed-up of Markov chain based algorithms," FOCS 2004.
+- M. Tumminello et al., "A tool for filtering information in complex systems," PNAS 2005 (PMFG).
+- L. Laloux et al., "Noise dressing of financial correlation matrices," Phys. Rev. Lett. 1999.

@@ -29,17 +29,9 @@ def pmfg_spectral_gap(P: np.ndarray) -> dict:
       • Normal: heterogeneous graph → slow mixing → high τ
       • Crisis: homogeneous graph   → fast mixing → low τ
     """
-    N = P.shape[0]
-
-    # Recover weighted adjacency from transition matrix
-    A = P * (P.sum(axis=1))[:, None]
-    A = 0.5 * (A + A.T)
-    np.fill_diagonal(A, 0.0)
-
-    deg = A.sum(axis=1)
-    deg[deg < 1e-12] = 1.0
-    d_inv_sqrt = 1.0 / np.sqrt(deg)
-    M_sym = A * d_inv_sqrt[:, None] * d_inv_sqrt[None, :]
+    # W is symmetric, so P_ij P_ji = W_ij^2 / (d_i d_j) = M_ij^2. P alone gives M;
+    # W itself cannot be recovered from P's row sums, which are all 1.
+    M_sym = np.sqrt(P * P.T)
 
     ev = np.sort(np.real(linalg.eigvalsh(M_sym)))[::-1]   # descending
 

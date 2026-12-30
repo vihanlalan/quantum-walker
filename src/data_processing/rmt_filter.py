@@ -25,7 +25,7 @@ def empirical_correlation(R: np.ndarray) -> np.ndarray:
 
 # ─── Marchenko-Pastur Denoising ─────────────────────────────────────────────
 
-def mp_denoise(C: np.ndarray, Q: float) -> tuple:
+def mp_denoise(C: np.ndarray, Q: float, sigma2: float = 1.0) -> tuple:
     """
     Marchenko-Pastur eigenvalue clipping.
 
@@ -38,6 +38,7 @@ def mp_denoise(C: np.ndarray, Q: float) -> tuple:
     ----------
     C : (N, N) symmetric correlation matrix
     Q : ratio T/N (number of observations / number of assets)
+    sigma2 : noise variance that scales the edge
 
     Returns
     -------
@@ -49,7 +50,7 @@ def mp_denoise(C: np.ndarray, Q: float) -> tuple:
     ev   = np.real(ev)
     evec = np.real(evec)
 
-    lambda_plus = (1.0 + np.sqrt(1.0 / Q)) ** 2
+    lambda_plus = sigma2 * (1.0 + np.sqrt(1.0 / Q)) ** 2
 
     noise_mask = ev <= lambda_plus
     n_noise  = int(noise_mask.sum())

@@ -1,0 +1,2 @@
+model,precision,recall,f1,lead_time_days,auc_roc,threshold,n_alerts,n_crash_days,n_total_days
+architecture_prior,0.375,0.23076923076923078,0.2857142857142857,0.0,0.6967741935483871,,8,13,168

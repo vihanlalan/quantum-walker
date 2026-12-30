@@ -3,9 +3,9 @@
 #  Single source of truth for all hyperparameter combinations.
 #
 #  Usage:
-#    python experiments/run_experiment.py --ablation train_steps
-#    python experiments/run_experiment.py --ablation walk_depth
-#    python experiments/run_experiment.py --single --config optimal
+#    python experiments/legacy/run_experiment.py --ablation train_steps
+#    python experiments/legacy/run_experiment.py --ablation walk_depth
+#    python experiments/legacy/run_experiment.py --single --config optimal
 # ============================================================================
 
 # -- Base configuration (current working defaults) ----------------------------

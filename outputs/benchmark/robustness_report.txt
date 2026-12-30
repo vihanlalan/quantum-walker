@@ -1,0 +1,142 @@
+== OWN AUC, Nifty/S&P
+         variant          crash one-factor   mean_corr      tau_cl orig_corr_t1          sz          cw orig_equal_t1  sz_uniform  cw_uniform  absorption  modularity    path_len       tau_C
+            main 11/187, 55/312      24, 6 0.778/0.619 0.795/0.347  0.355/0.354 0.159/0.610 0.800/0.371   0.728/0.314 0.187/0.615 0.182/0.613 0.548/0.676 0.758/0.429 0.848/0.363 0.882/0.410
+    T252_o0_none 11/187, 55/312      24, 6 0.778/0.619 0.847/0.341  0.628/0.431 0.344/0.646 0.894/0.349   0.347/0.523 0.182/0.756 0.159/0.742 0.548/0.676 0.873/0.349 0.847/0.328 0.901/0.426
+     T252_o0_adj 11/187, 55/312       0, 0 0.778/0.619 0.857/0.295  0.669/0.514 0.349/0.632 0.892/0.315   0.545/0.551 0.265/0.689 0.257/0.684 0.548/0.676 0.821/0.358 0.817/0.302 0.886/0.412
+      T252_o7_mp 12/187, 51/311      23, 6 0.823/0.610 0.774/0.367  0.210/0.364 0.232/0.621 0.760/0.378   0.577/0.314 0.243/0.615 0.234/0.618 0.600/0.665 0.745/0.415 0.774/0.371 0.840/0.407
+     T252_o14_mp 14/186, 50/311      23, 7 0.836/0.599 0.747/0.350  0.217/0.361 0.246/0.600 0.718/0.379   0.559/0.318 0.250/0.607 0.242/0.611 0.626/0.650 0.721/0.433 0.782/0.365 0.823/0.388
+      T126_o0_mp 11/193, 55/318     41, 51 0.827/0.725 0.825/0.411  0.173/0.525 0.176/0.573 0.790/0.463   0.635/0.423 0.181/0.596 0.180/0.597 0.651/0.756 0.825/0.459 0.857/0.430 0.940/0.477
+      T504_o0_mp  5/175, 44/300       0, 0 0.673/0.541 0.314/0.359  0.472/0.432 0.541/0.564 0.388/0.355   0.393/0.428 0.431/0.619 0.424/0.619 0.678/0.619 0.685/0.388 0.394/0.361 0.511/0.423
+       crash>10% 43/187, 74/312      24, 6 0.742/0.634 0.713/0.373  0.303/0.345 0.285/0.626 0.690/0.384   0.609/0.324 0.287/0.628 0.285/0.627 0.576/0.677 0.709/0.417 0.736/0.370 0.736/0.432
+       crash>20%  7/187, 32/312      24, 6 0.837/0.680 0.814/0.421  0.302/0.424 0.170/0.559 0.822/0.458   0.715/0.384 0.188/0.549 0.186/0.551 0.598/0.728 0.770/0.500 0.866/0.454 0.879/0.474
+   S&P from 2011 11/187, 13/191      24, 4 0.778/0.763 0.795/0.303  0.355/0.360 0.159/0.656 0.800/0.321   0.728/0.366 0.187/0.718 0.182/0.703 0.548/0.843 0.758/0.337 0.848/0.300 0.882/0.504
+no single-factor  4/163, 55/306       0, 0 0.825/0.626 0.631/0.355  0.830/0.350 0.226/0.600 0.719/0.380   0.785/0.320 0.313/0.606 0.302/0.604 0.759/0.682 0.522/0.440 0.737/0.371 0.808/0.420
+
+== GAINS over mean correlation (all)
+  test          variant       signal   gain  sign_ok     p  heldout_gain
+pooled             main       tau_cl -0.088    False 0.978        -0.177
+pooled             main orig_corr_t1  0.082    False 0.041         0.057
+pooled             main           sz -0.064     True 0.965        -0.195
+pooled             main           cw -0.064    False 0.942        -0.121
+pooled     T252_o0_none       tau_cl -0.067    False 0.955        -0.111
+pooled     T252_o0_none orig_corr_t1 -0.032    False 0.839        -0.106
+pooled     T252_o0_none           sz -0.035     True 0.896        -0.071
+pooled     T252_o0_none           cw -0.080    False 0.972        -0.128
+pooled      T252_o0_adj       tau_cl -0.080    False 0.971        -0.148
+pooled      T252_o0_adj orig_corr_t1 -0.004    False 0.621        -0.028
+pooled      T252_o0_adj           sz -0.025     True 0.896        -0.101
+pooled      T252_o0_adj           cw -0.098    False 0.994        -0.186
+pooled       T252_o7_mp       tau_cl -0.054    False 0.914        -0.159
+pooled       T252_o7_mp orig_corr_t1  0.100    False 0.006         0.084
+pooled       T252_o7_mp           sz -0.067     True 0.971        -0.196
+pooled       T252_o7_mp           cw -0.045    False 0.852        -0.105
+pooled      T252_o14_mp       tau_cl -0.045    False 0.919        -0.162
+pooled      T252_o14_mp orig_corr_t1  0.098    False 0.006         0.083
+pooled      T252_o14_mp           sz -0.027     True 0.867        -0.195
+pooled      T252_o14_mp           cw -0.042    False 0.871        -0.110
+pooled       T126_o0_mp       tau_cl -0.024    False 0.858        -0.081
+pooled       T126_o0_mp orig_corr_t1  0.038    False 0.080         0.005
+pooled       T126_o0_mp           sz -0.030     True 0.910        -0.095
+pooled       T126_o0_mp           cw -0.019    False 0.826        -0.044
+pooled       T504_o0_mp       tau_cl  0.089    False 0.234         0.068
+pooled       T504_o0_mp orig_corr_t1 -0.022    False 0.885        -0.020
+pooled       T504_o0_mp           sz  0.011     True 0.642        -0.000
+pooled       T504_o0_mp           cw  0.061    False 0.365         0.075
+pooled        crash>10%       tau_cl  0.007     True 0.299        -0.068
+pooled        crash>10% orig_corr_t1  0.075    False 0.004         0.064
+pooled        crash>10%           sz  0.013    False 0.246        -0.087
+pooled        crash>10%           cw -0.019    False 0.814        -0.062
+pooled        crash>20%       tau_cl  0.016     True 0.329        -0.034
+pooled        crash>20% orig_corr_t1  0.063    False 0.050         0.051
+pooled        crash>20%           sz -0.002     True 0.611        -0.103
+pooled        crash>20%           cw -0.005    False 0.615        -0.053
+pooled    S&P from 2011       tau_cl -0.010     True 0.842        -0.166
+pooled    S&P from 2011 orig_corr_t1  0.045    False 0.114         0.029
+pooled    S&P from 2011           sz  0.012    False 0.430        -0.078
+pooled    S&P from 2011           cw -0.003    False 0.692        -0.124
+pooled no single-factor       tau_cl  0.006    False 0.707        -0.037
+pooled no single-factor orig_corr_t1 -0.009    False 0.855        -0.100
+pooled no single-factor           sz -0.010     True 0.907        -0.055
+pooled no single-factor           cw  0.009    False 0.723        -0.031
+pooled            extra   sz_uniform -0.069     True 0.977        -0.187
+pooled            extra   cw_uniform -0.071     True 0.975        -0.192
+pooled            extra   absorption -0.052     True 0.913        -0.135
+pooled            extra   modularity -0.033    False 0.907        -0.161
+pooled            extra     path_len -0.082    False 0.977        -0.178
+pooled            extra        tau_C -0.042    False 0.953        -0.200
+within             main       tau_cl  0.151    False 0.014           NaN
+within             main orig_corr_t1  0.076    False 0.143           NaN
+within             main           sz  0.129    False 0.020           NaN
+within             main           cw  0.112    False 0.040           NaN
+within             main   sz_uniform  0.128    False 0.035           NaN
+within             main   cw_uniform  0.132    False 0.024           NaN
+within             main   absorption  0.119    False 0.045           NaN
+within             main   modularity  0.100    False 0.076           NaN
+within             main     path_len  0.157    False 0.009           NaN
+within             main        tau_C  0.149    False 0.011           NaN
+pooled, expected sign and uncorrected p<.05: 0 of 44
+
+== POWER (planted shift in crash windows, 200 replicates)
+         auc   gain    p05  p0125
+delta                            
+0.0    0.496  0.012  0.090  0.015
+0.5    0.631  0.040  0.210  0.130
+1.0    0.752  0.107  0.595  0.470
+1.5    0.841  0.169  0.910  0.775
+2.0    0.916  0.234  1.000  0.990
+2.5    0.963  0.273  1.000  1.000
+
+== TRANSFER gain: Nifty->S&P, S&P->Nifty
+tau_cl         -0.117 -0.423
+orig_corr_t1   +0.105 +0.051
+sz             -0.118 -0.455
+cw             -0.139 -0.318
+sz_uniform     -0.118 -0.443
+cw_uniform     -0.118 -0.452
+absorption     -0.226 -0.373
+modularity     -0.084 -0.444
+path_len       -0.151 -0.443
+tau_C          -0.066 -0.462
+
+== DIFFERENCE Nifty - S&P (two-sided p) | full, S&P from 2011, no denoising, adjusted edge
+mean_corr      +0.159 p=0.420 | +0.015 p=0.951 | +0.159 p=0.454 | +0.159 p=0.466
+tau_cl         +0.448 p=0.022 | +0.492 p=0.032 | +0.506 p=0.008 | +0.563 p=0.000
+orig_corr_t1   +0.001 p=0.986 | -0.005 p=0.980 | +0.197 p=0.263 | +0.155 p=0.374
+sz             -0.451 p=0.011 | -0.497 p=0.012 | -0.302 p=0.089 | -0.284 p=0.075
+cw             +0.429 p=0.021 | +0.479 p=0.023 | +0.545 p=0.004 | +0.577 p=0.000
+orig_equal_t1  +0.414 p=0.003 | +0.362 p=0.063 | -0.176 p=0.228 | -0.006 p=0.956
+sz_uniform     -0.428 p=0.014 | -0.531 p=0.009 | -0.573 p=0.001 | -0.423 p=0.020
+cw_uniform     -0.431 p=0.006 | -0.521 p=0.009 | -0.584 p=0.000 | -0.426 p=0.025
+absorption     -0.129 p=0.553 | -0.295 p=0.188 | -0.129 p=0.544 | -0.129 p=0.535
+modularity     +0.328 p=0.056 | +0.421 p=0.034 | +0.524 p=0.009 | +0.463 p=0.018
+path_len       +0.485 p=0.006 | +0.548 p=0.008 | +0.519 p=0.007 | +0.514 p=0.003
+tau_C          +0.472 p=0.032 | +0.378 p=0.144 | +0.475 p=0.034 | +0.474 p=0.035
+
+== BLOCK-BOOTSTRAP 95% CI
+market        signal   auc    lo    hi
+ nifty     mean_corr 0.778 0.522 0.964
+ nifty        tau_cl 0.795 0.540 0.970
+ nifty  orig_corr_t1 0.355 0.040 0.887
+ nifty            sz 0.159 0.034 0.316
+ nifty            cw 0.800 0.626 0.940
+ nifty orig_equal_t1 0.728 0.543 0.886
+ nifty    sz_uniform 0.187 0.031 0.402
+ nifty    cw_uniform 0.182 0.027 0.398
+ nifty    absorption 0.548 0.249 0.991
+ nifty    modularity 0.758 0.409 0.962
+ nifty      path_len 0.848 0.670 0.975
+ nifty         tau_C 0.882 0.726 0.982
+ sp500     mean_corr 0.619 0.393 0.859
+ sp500        tau_cl 0.347 0.186 0.523
+ sp500  orig_corr_t1 0.354 0.205 0.504
+ sp500            sz 0.610 0.461 0.748
+ sp500            cw 0.371 0.201 0.563
+ sp500 orig_equal_t1 0.314 0.180 0.471
+ sp500    sz_uniform 0.615 0.454 0.765
+ sp500    cw_uniform 0.613 0.453 0.763
+ sp500    absorption 0.676 0.477 0.873
+ sp500    modularity 0.429 0.264 0.588
+ sp500      path_len 0.363 0.187 0.554
+ sp500         tau_C 0.410 0.231 0.642
+
+random edge weights: coefficient of variation 0.051

@@ -37,6 +37,13 @@ def load_optimal_results():
     return df
 
 
+def load_untrained_results():
+    path = os.path.join(PROJECT_ROOT, "outputs", "architecture_prior", "results.csv")
+    if not os.path.exists(path):
+        raise FileNotFoundError(f"{path} missing; run experiments/legacy/05_architecture_prior.py")
+    return pd.read_csv(path, index_col=0, parse_dates=True)
+
+
 def load_classical_results():
     path = os.path.join(PROJECT_ROOT, "outputs", "classical", "classical_results.csv")
     df = pd.read_csv(path, index_col=0, parse_dates=True)
@@ -273,8 +280,8 @@ def test_h3_training_optimum(out_path):
 def test_h4_architectural_prior(results_df, spx, out_path, n_permutations=1000):
     """
     H4: The untrained quantum walker (random Theta) outperforms a coin-flip.
-    Proxy: Our model's AUC vs permutation-shuffle null distribution.
-    If AUC at K=5 >> AUC(random labels) -> architecture has real prior.
+    results_df must come from the K=0 run (experiments/legacy/05_architecture_prior.py),
+    not the trained model.
     """
     from src.classical.baseline_metrics import identify_crash_periods as _icp
     crash_labels = _icp(spx).reindex(results_df.index, method="nearest").fillna(0)
@@ -491,7 +498,8 @@ def run_all_tests(out_dir):
 
     print("\n[H4] Architectural Prior (permutation test, 1000 iterations)...")
     results["h4"] = test_h4_architectural_prior(
-        results_df, spx, os.path.join(out_dir, "h4_architectural_prior.txt"))
+        load_untrained_results(), spx,
+        os.path.join(out_dir, "h4_architectural_prior.txt"))
 
     print("\n[H5] Complementarity (McNemar's test)...")
     results["h5"] = test_h5_complementarity(

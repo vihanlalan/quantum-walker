@@ -1,0 +1,78 @@
+nifty: windows=187 crash=11 onsets=['2011-02-10', '2011-08-16', '2016-01-15', '2020-03-27']
+sp500: windows=312 crash=55 onsets=['2001-01-02', '2001-03-05', '2002-05-09', '2008-03-12', '2008-07-11', '2011-08-10', '2020-03-17', '2022-05-16', '2022-09-15', '2023-03-17']
+
+== OWN AUC (rotation p)
+               nifty_auc  nifty_p  sp500_auc  sp500_p
+mean_corr          0.778    0.037      0.619    0.228
+absorption         0.548    0.358      0.676    0.138
+modularity         0.758    0.037      0.429    0.679
+path_len           0.848    0.005      0.363    0.801
+tau_C              0.882    0.005      0.410    0.593
+orig_equal_t1      0.728    0.005      0.314    0.958
+sz_uniform         0.187    1.000      0.615    0.244
+cw_uniform         0.182    0.995      0.613    0.256
+orig_corr_t2       0.260    0.995      0.718    0.026
+orig_corr_t3       0.280    1.000      0.620    0.244
+orig_corr_t5       0.680    0.011      0.365    0.827
+orig_corr_t10      0.175    0.973      0.406    0.753
+tau_cl             0.795    0.032      0.347    0.840
+orig_corr_t1       0.355    0.802      0.354    0.878
+sz                 0.159    0.995      0.610    0.269
+cw                 0.800    0.016      0.371    0.769
+
+== PRIMARY: gain over mean correlation
+sample       signal  base_auc    gain  sign_ok  null_mean  null_95      p  heldout_gain  p_holm  adds_value
+pooled       tau_cl    0.6986 -0.0884    False     0.0118   0.1008 0.9800       -0.1767  1.0000       False
+pooled orig_corr_t1    0.6986  0.0818    False     0.0085   0.0766 0.0385        0.0570  0.1539       False
+pooled           sz    0.6986 -0.0638     True     0.0122   0.0889 0.9660       -0.1948  1.0000       False
+pooled           cw    0.6986 -0.0640    False     0.0074   0.0910 0.9400       -0.1215  1.0000       False
+ nifty       tau_cl    0.7779  0.1684     True     0.0238   0.1379 0.0260        0.1885  0.0840       False
+ nifty orig_corr_t1    0.7779  0.0506    False     0.0170   0.0987 0.1094        0.0584  0.1094       False
+ nifty           sz    0.7779  0.1730    False     0.0234   0.1529 0.0210        0.1767  0.0840       False
+ nifty           cw    0.7779  0.1069     True     0.0183   0.0956 0.0435        0.1069  0.0870       False
+ sp500       tau_cl    0.6192  0.1341    False     0.0784   0.1832 0.2449        0.0183  0.9615       False
+ sp500 orig_corr_t1    0.6192  0.1015    False     0.0643   0.1539 0.2569        0.0374  0.9615       False
+ sp500           sz    0.6192  0.0859     True     0.0658   0.1718 0.3133        0.0108  0.9615       False
+ sp500           cw    0.6192  0.1169    False     0.0816   0.1669 0.2404        0.0387  0.9615       False
+
+== H4: 100 random seeds, original walk, own AUC (share of seeds with rotation p<.05 at t=1)
+nifty t=1: median 0.723 [0.695, 0.750] p<.05: 1.00
+nifty t=2: median 0.270 [0.250, 0.287]
+nifty t=3: median 0.148 [0.134, 0.164]
+nifty t=5: median 0.855 [0.841, 0.872]
+nifty t=10: median 0.564 [0.524, 0.608]
+sp500 t=1: median 0.315 [0.312, 0.317] p<.05: 0.00
+sp500 t=2: median 0.666 [0.662, 0.672]
+sp500 t=3: median 0.611 [0.608, 0.614]
+sp500 t=5: median 0.348 [0.343, 0.352]
+sp500 t=10: median 0.557 [0.551, 0.562]
+nifty widely spread weights t=1: median 0.444 [0.328, 0.575]
+sp500 widely spread weights t=1: median 0.373 [0.336, 0.416]
+
+== FLOOR: single-factor windows
+nifty {1: {0: 17, 1: 7}, 2: {0: 53, 1: 4}, 3: {0: 77, 1: 0}, 4: {0: 29, 1: 0}}
+   tau_cl one-factor: 1.81..1.86 | others: 6.03..34.43 | max degree one-factor 45..45, others 13..38
+   tau_cl AUC without one-factor windows: 0.631 (crash n=4)
+sp500 {1: {0: 6, 1: 0}, 2: {0: 127, 1: 26}, 3: {0: 103, 1: 28}, 4: {0: 19, 1: 1}, 5: {0: 2, 1: 0}}
+   tau_cl one-factor: 1.88..1.93 | others: 6.04..46.18 | max degree one-factor 45..45, others 11..36
+   tau_cl AUC without one-factor windows: 0.355 (crash n=55)
+
+== EARLY WARNING: onset in next 63 days, non-crash windows
+nifty n=173 positives=33 {'mean_corr': (np.float64(0.639), np.float64(0.249)), 'tau_cl': (np.float64(0.669), np.float64(0.139)), 'orig_corr_t1': (np.float64(0.39), np.float64(0.809)), 'sz': (np.float64(0.363), np.float64(0.792)), 'cw': (np.float64(0.614), np.float64(0.214))}
+sp500 n=254 positives=33 {'mean_corr': (np.float64(0.536), np.float64(0.26)), 'tau_cl': (np.float64(0.452), np.float64(0.705)), 'orig_corr_t1': (np.float64(0.383), np.float64(0.941)), 'sz': (np.float64(0.578), np.float64(0.146)), 'cw': (np.float64(0.428), np.float64(0.815))}
+
+== Spearman with mean_corr / between walkers
+nifty
+              mean_corr  tau_cl  orig_corr_t1    sz    cw
+mean_corr          1.00   -0.12         -0.30  0.14  0.13
+tau_cl            -0.12    1.00          0.07  0.62 -0.90
+orig_corr_t1      -0.30    0.07          1.00 -0.26  0.14
+sz                 0.14    0.62         -0.26  1.00 -0.61
+cw                 0.13   -0.90          0.14 -0.61  1.00
+sp500
+              mean_corr  tau_cl  orig_corr_t1    sz    cw
+mean_corr          1.00   -0.24          0.14 -0.17  0.36
+tau_cl            -0.24    1.00         -0.65  0.78 -0.95
+orig_corr_t1       0.14   -0.65          1.00 -0.80  0.74
+sz                -0.17    0.78         -0.80  1.00 -0.81
+cw                 0.36   -0.95          0.74 -0.81  1.00

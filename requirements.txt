@@ -1,16 +1,17 @@
-# ── Phase 1: Classical Pipeline ─────────────────────────────────────────────
-yfinance>=0.2.38          # Real market data download (Nifty 50 + ^NSEI)
-numpy>=1.24.0             # Numerical arrays
-pandas>=2.0.0             # DataFrames and time-series handling
-scipy>=1.10.0             # Eigenvalue decomposition (MP denoising)
-networkx>=3.0             # PMFG graph construction and planarity checks
-scikit-learn>=1.3.0       # Benchmark metrics (Precision, Recall, AUC-ROC)
-matplotlib>=3.7.0         # Publication-quality dark-themed plots
-tabulate>=0.9.0           # Formatted benchmark tables
+# Benchmark (experiments/benchmark) and classical pipeline
+numpy>=1.24
+pandas>=2.0
+scipy>=1.10
+networkx>=3.0
+scikit-learn>=1.3
+matplotlib>=3.8
+yfinance>=0.2.51
 
-# ── Phase 2: Quantum Engine ──────────────────────────────────────────────────
-jax>=0.4.20               # Autograd + JIT compilation (pure statevector sim)
-jaxlib>=0.4.20            # JAX backend (CPU; use jax[cuda] for GPU)
-optax>=0.1.7              # Adam optimizer for Theta training
-pennylane>=0.35.0         # QML framework (reference; walk uses pure JAX)
-PyYAML>=6.0.0             # Experiment runner config
+# JAX walk engine (src/quantum); also used by experiments/benchmark/validate.py
+jax>=0.4.20
+jaxlib>=0.4.20
+optax>=0.1.7
+
+# Earlier experiments only (experiments/legacy, src/baselines)
+PyYAML>=6.0
+torch>=2.0

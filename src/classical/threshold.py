@@ -157,7 +157,11 @@ def generate_alerts(tau_series: pd.Series,
         )
 
     if method == "fixed_margin":
-        margin = kwargs.get("margin", tau_series.quantile(0.85 if direction == "above" else 0.15))
+        margin = kwargs.get("margin")
+        if margin is None:
+            # Calibrate once: 25th percentile of the first 30% of windows.
+            n_cal = max(int(len(tau_series) * 0.30), 10)
+            margin = np.percentile(tau_series.iloc[:n_cal].dropna(), 25)
         return fixed_margin(tau_series, margin, direction=direction)
 
     return THRESHOLD_METHODS[method](tau_series, direction)

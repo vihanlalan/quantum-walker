@@ -1,0 +1,1 @@
+no planted effect, 1000 replicates: P(p<.05)=0.050, P(p<=.0125)=0.011

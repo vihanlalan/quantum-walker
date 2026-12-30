@@ -16,7 +16,7 @@ import matplotlib.dates as mdates
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-FIGDIR = os.path.join(ROOT, "paper", "figures")
+FIGDIR = os.path.join(ROOT, "paper", "archive", "original", "figures")
 os.makedirs(FIGDIR, exist_ok=True)
 VERIFY_DIR = os.path.join(ROOT, "data", "processed_verify")
 

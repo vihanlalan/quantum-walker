@@ -1,42 +1,29 @@
-# Byte-compiled / optimized / DLL files
+# Python
 __pycache__/
 *.py[cod]
-*$py.class
-
-# C extensions
 *.so
-
-# Distribution / packaging
-.Python
-build/
-develop-eggs/
-dist/
-downloads/
-eggs/
-.eggs/
-lib/
-lib64/
-parts/
-sdist/
-var/
-wheels/
 *.egg-info/
-.installed.cfg
-*.egg
+build/
+dist/
+.pytest_cache/
+.ipynb_checkpoints/
 
-# Virtual environments
+# Virtual environments and secrets
 venv/
 .venv/
 env/
 ENV/
+.env
 
-# IDE / Editor settings
+# Editors and operating systems
 .vscode/
 .idea/
 *.swp
 *.swo
+.DS_Store
+Thumbs.db
 
-# TeX / LaTeX auxiliary build files
+# LaTeX build files (compiled PDFs are kept)
 *.aux
 *.bbl
 *.blg
@@ -46,3 +33,11 @@ ENV/
 *.synctex.gz
 *.fdb_latexmk
 *.fls
+
+# Raw Yahoo Finance prices; recreate with experiments/benchmark/download.py
+/data/raw/
+/data/benchmark/
+
+# Local only: manuscripts and drafts, and a nested copy of the first prototype
+/paper/
+/og-qwalk/

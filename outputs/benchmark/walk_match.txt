@@ -1,0 +1,15 @@
+set market | same uniform start | Szegedy vertex start vs classical uniform start | both vertex start
+main nifty | +0.997 | +0.954 | -0.614
+main sp500 | +0.995 | +0.939 | -0.809
+_T252_o0_none nifty | +0.988 | +0.789 | -0.493
+_T252_o0_none sp500 | +0.970 | +0.720 | -0.451
+_T252_o0_adj nifty | +0.992 | +0.817 | -0.647
+_T252_o0_adj sp500 | +0.994 | +0.795 | -0.529
+_T252_o7_mp nifty | +0.998 | +0.956 | -0.588
+_T252_o7_mp sp500 | +0.994 | +0.936 | -0.796
+_T252_o14_mp nifty | +0.998 | +0.955 | -0.578
+_T252_o14_mp sp500 | +0.996 | +0.936 | -0.805
+_T126_o0_mp nifty | +0.994 | +0.959 | -0.402
+_T126_o0_mp sp500 | +0.996 | +0.962 | -0.822
+_T504_o0_mp nifty | +0.998 | +0.955 | -0.637
+_T504_o0_mp sp500 | +0.994 | +0.829 | -0.689
